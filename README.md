@@ -16,9 +16,9 @@
 internal-design-docs/
 ├── I-design.tex          ← メイン（\input を並べるだけ。コンパイルする人以外触らない）
 ├── chapters/             ← 各自のファイル
-│   ├── omine.tex
-│   ├── aya.tex
-│   ├── xxxx.tex
+│   ├── (担当セクション)-(名前).tex
+│   ├── gamen-omine.tex
+│   ├── overlay-aya.tex
 │   └── images/           ← 画像ファイル
 │       ├── omine/        ← 画像も人ごとにフォルダを分ける
 │       ├── aya/
