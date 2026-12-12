@@ -1,0 +1,2047 @@
+\section{API設計}
+
+本システムで使用するAPIについて，処理内容，HTTPメソッド，
+エンドポイント，リクエストおよびレスポンスを以下に示す．
+クライアントにはFlutter，サーバーにはDjangoを使用する．
+
+\subsection{共通仕様}
+
+APIの通信方式はHTTPSとし，データ形式には原則としてJSONを使用する．
+画像や動画を送信する場合はmultipart/form-dataを使用する．
+
+認証が必要なAPIでは，HTTPヘッダーのAuthorizationに
+Bearerトークンを設定する．
+サーバー側で認証情報および利用者の権限を確認する．
+
+利用者のログインには電話番号とSMSで送信される
+6桁の認証コードを使用する．
+パスワードはサーバー側で自動生成し，ハッシュ化して保存する．
+
+データ型の末尾に付ける「?」はnullを許容することを表す．
+BIGINT型のIDはJSONでは文字列として扱う．
+日時はISO 8601形式とする．
+
+% 表のレイアウト設定
+% 必要なパッケージ：array, tabularx, float
+\begingroup
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+\sloppy
+
+% ========================================
+% HTTPステータスコード
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{HTTPステータスコード}
+    \label{tab:saito_api_status}
+    \small
+    \begin{tabularx}{\textwidth}{|l|X|}
+        \hline
+        ステータスコード & 内容 \\ \hline
+        200 OK & 正常終了 \\ \hline
+        201 Created & 新規登録成功 \\ \hline
+        400 Bad Request & 入力内容不正 \\ \hline
+        401 Unauthorized & 認証失敗 \\ \hline
+        403 Forbidden & 権限不足 \\ \hline
+        404 Not Found & 対象データなし \\ \hline
+        409 Conflict & 重複登録・残高不足等 \\ \hline
+        429 Too Many Requests & 試行・送信回数超過 \\ \hline
+        500 Internal Server Error & サーバー内部エラー \\ \hline
+        502 Bad Gateway & 外部APIエラー \\ \hline
+        504 Gateway Timeout & 外部APIタイムアウト \\ \hline
+    \end{tabularx}
+\end{table}
+
+エラー発生時はcodeおよびmessageを返却する．
+
+% ========================================
+% 認証・新規登録
+% ========================================
+
+\subsection{認証・新規登録}
+
+% ========================================
+% SMS認証コード送信
+% ========================================
+
+\subsubsection{SMS認証コード送信}
+
+\begin{enumerate}
+    \item 電話番号および利用目的を受け取る．
+    \item SMSの送信間隔および送信回数を確認する．
+    \item 6桁の認証コードと照合用IDを生成する．
+    \item sms\_challengesに認証情報を保存し，SMSを送信する．
+    \item 以前の未使用コードを無効化し，照合用IDを返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/auth/sms/send}
+
+\begin{table}[H]
+    \centering
+    \caption{SMS認証コード送信API}
+    \label{tab:saito_api_sms_send}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        phone\_number & string & 電話番号 & body \\ \hline
+        purpose & string & 利用目的（login，register） & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        challenge\_id & string & 照合用ID & -- \\ \hline
+        expires\_at & string & 認証コードの有効期限 & -- \\ \hline
+        message & string & SMS送信結果 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+認証コードの有効期限は5分，連続失敗回数の上限は5回，
+最短再送間隔は60秒を暫定値とする．
+sms\_auth\_limitsで試行回数および送信回数を管理し，
+再送による失敗回数のリセットは行わない．
+
+% ========================================
+% ログイン
+% ========================================
+
+\subsubsection{ログイン}
+
+\begin{enumerate}
+    \item 電話番号，照合用IDおよびSMS認証コードを受け取る．
+    \item 認証コード，有効期限，試行回数および使用状態を確認する．
+    \item usersから利用者情報および会員状態を確認する．
+    \item 認証成功時は認証コードを使用済みにし，トークンを生成する．
+    \item auth\_sessionsにトークンのダイジェストを保存し，結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/auth/login}
+
+\begin{table}[H]
+    \centering
+    \caption{ログインAPI}
+    \label{tab:saito_api_login}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        phone\_number & string & 電話番号 & body \\ \hline
+        challenge\_id & string & 照合用ID & body \\ \hline
+        sms\_code & string & 6桁の認証コード & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & -- \\ \hline
+        expires\_at & string & トークンの有効期限 & -- \\ \hline
+        user\_id & string & ユーザーID & -- \\ \hline
+        role & string & 権限（user，admin） & -- \\ \hline
+        member\_type & string? & 会員区分（learner，poster） & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 新規ユーザー登録
+% ========================================
+
+\subsubsection{新規ユーザー登録}
+
+\begin{enumerate}
+    \item 利用目的，表示名，電話番号および認証コードを受け取る．
+    \item 入力内容およびSMS認証情報を検証する．
+    \item 電話番号の重複を確認する．
+    \item パスワードを自動生成し，ハッシュ化してusersに登録する．
+    \item 初期設定を登録し，学習者の場合はユニコインの初期残高を0とする．
+    \item 認証コードを使用済みにし，トークンを発行する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/auth/register}
+
+\begin{table}[H]
+    \centering
+    \caption{新規ユーザー登録API}
+    \label{tab:saito_api_register}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        member\_type & string & 会員区分（learner，poster） & body \\ \hline
+        display\_name & string & 表示名 & body \\ \hline
+        phone\_number & string & 電話番号 & body \\ \hline
+        challenge\_id & string & 照合用ID & body \\ \hline
+        sms\_code & string & 6桁の認証コード & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (201 Created)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        user\_id & string & 新規ユーザーID & -- \\ \hline
+        token & string & 認証トークン & -- \\ \hline
+        expires\_at & string & トークンの有効期限 & -- \\ \hline
+        message & string & 登録完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+自動生成したパスワードは利用者に通知および返却しない．
+認証コードの消費，利用者登録およびセッション発行は
+同一トランザクションで処理する．
+
+% ========================================
+% ログアウト
+% ========================================
+
+\subsubsection{ログアウト}
+
+\begin{enumerate}
+    \item 認証トークンを確認する．
+    \item auth\_sessionsのrevoked\_atを更新する．
+    \item セッションを無効化し，ログアウト結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/auth/logout}
+
+\begin{table}[H]
+    \centering
+    \caption{ログアウトAPI}
+    \label{tab:saito_api_logout}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        message & string & ログアウト完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 投稿検索・閲覧・交流
+% ========================================
+
+\subsection{投稿検索・閲覧・交流}
+
+% ========================================
+% 投稿一覧・検索
+% ========================================
+
+\subsubsection{投稿一覧・検索}
+
+\begin{enumerate}
+    \item 検索キーワードおよびカテゴリを受け取る．
+    \item postsから検索条件に一致する公開中の投稿を取得する．
+    \item 投稿者名，カテゴリ名およびハート数を取得する．
+    \item 作成日時の降順に並べ，検索結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/posts}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿一覧・検索API}
+    \label{tab:saito_api_search}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン（任意） & header \\ \hline
+        keyword & string & 検索キーワード（任意） & query \\ \hline
+        category\_id & string & カテゴリID（任意） & query \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        posts & array & 投稿一覧 & -- \\ \hline
+        post\_id & string & 一覧要素：投稿ID & -- \\ \hline
+        title & string & 一覧要素：投稿タイトル & -- \\ \hline
+        category\_id & string & 一覧要素：カテゴリID & -- \\ \hline
+        category\_name & string & 一覧要素：カテゴリ名 & -- \\ \hline
+        heart\_count & number & 一覧要素：ハート数 & -- \\ \hline
+        author\_name & string & 一覧要素：投稿者名 & -- \\ \hline
+        is\_liked & boolean & 一覧要素：リアクション状態 & -- \\ \hline
+        total & number & 該当投稿件数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+ゲストの場合も検索可能とし，is\_likedはfalseとする．
+該当する投稿がない場合は空配列を返却する．
+
+% ========================================
+% 投稿詳細取得
+% ========================================
+
+\subsubsection{投稿詳細取得（閲覧用）}
+
+\begin{enumerate}
+    \item 投稿IDを受け取る．
+    \item postsから公開中の投稿情報を取得する．
+    \item post\_stepsおよびpost\_mediaから操作手順と画像・動画を取得する．
+    \item ハート数およびリアクション状態を取得し，投稿詳細を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/posts/\{post\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿詳細取得API}
+    \label{tab:saito_api_post_detail}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン（任意） & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        post & object & 投稿詳細 & -- \\ \hline
+        post\_id & string & 投稿ID & -- \\ \hline
+        title & string & 投稿タイトル & -- \\ \hline
+        description & string & 投稿本文 & -- \\ \hline
+        category\_id & string & カテゴリID & -- \\ \hline
+        category\_name & string & カテゴリ名 & -- \\ \hline
+        author\_name & string & 投稿者名 & -- \\ \hline
+        steps & array & 操作手順 & -- \\ \hline
+        media & array & 画像・動画情報 & -- \\ \hline
+        heart\_count & number & ハート数 & -- \\ \hline
+        is\_liked & boolean & リアクション状態 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+stepsの各要素はstep\_numberおよびinstructionとする．
+mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
+関連する操作手順が存在しない場合はstep\_numberをnullとする．
+
+% ========================================
+% リアクション付与
+% ========================================
+
+\subsubsection{リアクション付与}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item 対象投稿が公開中であることを確認する．
+    \item post\_reactionsにリアクション情報を登録する．
+    \item 更新後のハート数および付与状態を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/posts/\{post\_id\}/reaction}
+
+\begin{table}[H]
+    \centering
+    \caption{リアクション付与API}
+    \label{tab:saito_api_reaction_add}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        heart\_count & number & 更新後のハート数 & -- \\ \hline
+        is\_liked & boolean & 付与状態（true） & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+同一利用者による同一投稿への重複付与は行わない．
+
+% ========================================
+% リアクション取り消し
+% ========================================
+
+\subsubsection{リアクション取り消し}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item 対象投稿を確認する．
+    \item post\_reactionsから本人のリアクションを削除する．
+    \item 更新後のハート数および付与状態を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{DELETE /api/posts/\{post\_id\}/reaction}
+
+\begin{table}[H]
+    \centering
+    \caption{リアクション取り消しAPI}
+    \label{tab:saito_api_reaction_delete}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        heart\_count & number & 更新後のハート数 & -- \\ \hline
+        is\_liked & boolean & 付与状態（false） & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 投稿への質問送信
+% ========================================
+
+\subsubsection{投稿への質問送信}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item 投稿IDおよび質問内容を確認する．
+    \item questionsに質問内容および質問者IDを登録する．
+    \item postsのauthor\_idから質問の宛先を特定する．
+    \item 重複登録を防止し，送信結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/posts/\{post\_id\}/questions}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿への質問送信API}
+    \label{tab:saito_api_question}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        question & string & 質問内容 & body \\ \hline
+        request\_id & string & 再送識別ID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (201 Created)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        question\_id & string & 質問ID & -- \\ \hline
+        message & string & 送信完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 投稿・ユーザー通報登録
+% ========================================
+
+\subsubsection{投稿・ユーザー通報登録}
+
+\begin{enumerate}
+    \item 認証情報から通報者を特定する．
+    \item 通報対象および通報理由を確認する．
+    \item reportsに通報情報を未対応状態で登録する．
+    \item 管理者の通報一覧へ反映し，通報結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/reports}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿・ユーザー通報登録API}
+    \label{tab:saito_api_report_create}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        target\_post\_id & string? & 通報対象投稿ID & body \\ \hline
+        target\_user\_id & string? & 通報対象ユーザーID & body \\ \hline
+        reason & string & 通報理由 & body \\ \hline
+        request\_id & string & 再送識別ID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (201 Created)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        report\_id & string & 通報ID & -- \\ \hline
+        message & string & 通報受付メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+通報対象の投稿IDおよびユーザーIDは，
+いずれか一方のみを指定する．
+通報のみを理由とした自動削除は行わない．
+
+% ========================================
+% 利用者設定
+% ========================================
+
+\subsection{利用者設定}
+
+% ========================================
+% 利用者設定取得
+% ========================================
+
+\subsubsection{利用者設定取得}
+
+\begin{enumerate}
+    \item 認証情報からユーザーを特定する．
+    \item user\_settingsから現在の設定情報を取得する．
+    \item 文字サイズおよび通知設定を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me/settings}
+
+\begin{table}[H]
+    \centering
+    \caption{利用者設定取得API}
+    \label{tab:saito_api_settings_get}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        font\_size & string & 文字サイズ（small，normal，large） & -- \\ \hline
+        notifications\_enabled & boolean & 通知の有効・無効 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+未設定の場合はnormalおよびtrueを初期値とする案を採用する．
+
+% ========================================
+% 利用者設定更新
+% ========================================
+
+\subsubsection{利用者設定更新}
+
+\begin{enumerate}
+    \item 認証情報からユーザーを特定する．
+    \item 変更された設定内容を検証する．
+    \item user\_settingsの設定情報を更新する．
+    \item 更新結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{PUT /api/me/settings}
+
+\begin{table}[H]
+    \centering
+    \caption{利用者設定更新API}
+    \label{tab:saito_api_settings_update}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        font\_size & string & 文字サイズ & body \\ \hline
+        notifications\_enabled & boolean & 通知の有効・無効 & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        font\_size & string & 更新後の文字サイズ & -- \\ \hline
+        notifications\_enabled & boolean & 更新後の通知設定 & -- \\ \hline
+        message & string & 更新完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% キャラクター交流・育成
+% ========================================
+
+\subsection{キャラクター交流・育成}
+
+% ========================================
+% アイテム一覧取得
+% ========================================
+
+\subsubsection{アイテム一覧取得}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item itemsから公開中のアイテムを取得する．
+    \item user\_itemsから所持状態を取得する．
+    \item 価格および所持状態を含むアイテム一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/items}
+
+\begin{table}[H]
+    \centering
+    \caption{アイテム一覧取得API}
+    \label{tab:saito_api_items}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        item\_type & string & アイテム種別（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        items & array & アイテム一覧 & -- \\ \hline
+        item\_id & string & アイテムID & -- \\ \hline
+        item\_type & string & キャラクター，衣装，背景 & -- \\ \hline
+        name & string & アイテム名 & -- \\ \hline
+        price & number & 必要ユニコイン数 & -- \\ \hline
+        image\_url & string & 画像URL & -- \\ \hline
+        owned & boolean & 所持状態 & -- \\ \hline
+        character\_id & string? & 対応キャラクターID & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 所持アイテム・使用状態取得
+% ========================================
+
+\subsubsection{所持アイテム・使用状態取得}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item user\_itemsおよびitemsから所持アイテムを取得する．
+    \item user\_equipmentから現在の使用状態を取得する．
+    \item 所持アイテム一覧および使用状態を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me/items}
+
+\begin{table}[H]
+    \centering
+    \caption{所持アイテム・使用状態取得API}
+    \label{tab:saito_api_owned_items}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        items & array & 所持アイテム一覧 & -- \\ \hline
+        character\_id & string? & 使用中キャラクターID & -- \\ \hline
+        costume\_id & string? & 使用中衣装ID & -- \\ \hline
+        background\_id & string? & 使用中背景ID & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+itemsの各要素はitem\_id，item\_type，name，
+image\_urlおよびcharacter\_idとする．
+
+% ========================================
+% キャラクター表示情報取得
+% ========================================
+
+\subsubsection{キャラクター表示情報取得}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item 使用中のキャラクター，衣装および背景を取得する．
+    \item 各アイテムの画像URLを取得する．
+    \item キャラクター表示に必要な情報を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me/character}
+
+\begin{table}[H]
+    \centering
+    \caption{キャラクター表示情報取得API}
+    \label{tab:saito_api_character_get}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        character\_id & string? & キャラクターID & -- \\ \hline
+        character\_image\_url & string? & キャラクター画像URL & -- \\ \hline
+        costume\_id & string? & 衣装ID & -- \\ \hline
+        costume\_image\_url & string? & 衣装画像URL & -- \\ \hline
+        background\_id & string? & 背景ID & -- \\ \hline
+        background\_image\_url & string? & 背景画像URL & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+使用していない衣装および背景にはnullを返却する．
+
+% ========================================
+% ユニコイン残高取得
+% ========================================
+
+\subsubsection{ユニコイン残高取得}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item coin\_walletsから現在のユニコイン残高を取得する．
+    \item 残高を返却し，学習者のマイページに表示する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me/coins}
+
+\begin{table}[H]
+    \centering
+    \caption{ユニコイン残高取得API}
+    \label{tab:saito_api_coin_balance}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        coin\_balance & number & ユニコイン残高 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% アイテム交換
+% ========================================
+
+\subsubsection{アイテム交換}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item 交換対象アイテムおよび所持状態を確認する．
+    \item ユニコイン残高が交換に必要な数以上であることを確認する．
+    \item coin\_walletsの残高を更新する．
+    \item coin\_transactionsおよびuser\_itemsに取引情報を登録する．
+    \item 交換結果と更新後の残高を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/me/items/exchange}
+
+\begin{table}[H]
+    \centering
+    \caption{アイテム交換API}
+    \label{tab:saito_api_item_exchange}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        item\_id & string & 交換対象アイテムID & body \\ \hline
+        request\_id & string & 再送識別ID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (201 Created)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        item\_id & string & 取得アイテムID & -- \\ \hline
+        coin\_balance & number & 交換後の残高 & -- \\ \hline
+        message & string & 交換完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+残高の更新，取引履歴の登録およびアイテムの付与は
+同一トランザクションで処理する．
+
+% ========================================
+% キャラクター・衣装・背景変更
+% ========================================
+
+\subsubsection{キャラクター・衣装・背景変更}
+
+\begin{enumerate}
+    \item 認証情報から学習者を特定する．
+    \item 指定されたアイテムの所持状態および種別を確認する．
+    \item 衣装とキャラクターの対応関係を確認する．
+    \item user\_equipmentの使用状態を更新する．
+    \item 更新結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{PUT /api/me/character}
+
+\begin{table}[H]
+    \centering
+    \caption{キャラクター・衣装・背景変更API}
+    \label{tab:saito_api_character_update}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        character\_id & string & 使用キャラクターID & body \\ \hline
+        costume\_id & string? & 使用衣装ID & body \\ \hline
+        background\_id & string? & 使用背景ID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        character\_id & string & 更新後キャラクターID & -- \\ \hline
+        costume\_id & string? & 更新後衣装ID & -- \\ \hline
+        background\_id & string? & 更新後背景ID & -- \\ \hline
+        message & string & 更新完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% マイページ共通
+% ========================================
+
+\subsection{マイページ共通}
+
+% ========================================
+% ログインユーザー情報取得
+% ========================================
+
+\subsubsection{ログインユーザー情報取得}
+
+\begin{enumerate}
+    \item 認証情報からユーザーを特定する．
+    \item usersからユーザー情報を取得する．
+    \item 画面表示に必要な情報および権限を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me}
+
+\begin{table}[H]
+    \centering
+    \caption{ログインユーザー情報取得API}
+    \label{tab:saito_api_me}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        user\_id & string & ユーザーID & -- \\ \hline
+        display\_name & string & 表示名 & -- \\ \hline
+        role & string & 権限 & -- \\ \hline
+        member\_type & string? & 会員区分 & -- \\ \hline
+        certification\_status & string & 認定状態 & -- \\ \hline
+        created\_at & string & 登録日時 & -- \\ \hline
+        icon\_url & string? & アイコン画像URL & -- \\ \hline
+        admin\_role & string? & 管理者内の権限 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 投稿作成・投稿管理
+% ========================================
+
+\subsection{投稿作成・投稿管理}
+
+% ========================================
+% カテゴリ一覧取得
+% ========================================
+
+\subsubsection{カテゴリ一覧取得}
+
+\begin{enumerate}
+    \item categoriesからカテゴリ情報を取得する．
+    \item 表示順に並べ替える．
+    \item カテゴリ一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/categories}
+
+\begin{table}[H]
+    \centering
+    \caption{カテゴリ一覧取得API}
+    \label{tab:saito_api_categories}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン（任意） & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        categories & array & カテゴリ一覧 & -- \\ \hline
+        category\_id & string & カテゴリID & -- \\ \hline
+        category\_name & string & カテゴリ名 & -- \\ \hline
+        display\_order & number & 表示順 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+投稿作成中はAIによる投稿文生成の前後に関係なく，
+いつでもカテゴリの選択および変更を可能とする．
+
+% ========================================
+% AI投稿文生成
+% ========================================
+
+\subsubsection{AI投稿文生成}
+
+\begin{enumerate}
+    \item 認証情報から投稿者を特定する．
+    \item 入力されたメモの内容を確認する．
+    \item 外部LLM APIへ投稿文生成を要求する．
+    \item 生成されたタイトル，説明文および操作手順を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/posts/ai-draft}
+
+\begin{table}[H]
+    \centering
+    \caption{AI投稿文生成API}
+    \label{tab:saito_api_ai_draft}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        memo & string & 投稿内容のメモ & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        title & string & 生成タイトル & -- \\ \hline
+        description & string & 生成説明文 & -- \\ \hline
+        steps & array & 生成操作手順 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+本APIでは投稿の登録は行わない．
+生成された操作手順はstep\_numberおよびinstructionを含む．
+
+% ========================================
+% 投稿新規登録
+% ========================================
+
+\subsubsection{投稿新規登録}
+
+\begin{enumerate}
+    \item 投稿ボタン押下時に入力内容のエラーチェックを行う．
+    \item 認証情報から投稿者を特定する．
+    \item 投稿制限，タイトル，説明文およびカテゴリを検証する．
+    \item postsへ投稿情報を登録する．
+    \item post\_steps，post\_mediaおよびpost\_tagsへ関連情報を登録する．
+    \item 登録成功時に自動公開し，公開後にAI判定を実行する．
+    \item 投稿結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/posts}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿新規登録API}
+    \label{tab:saito_api_post_create}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        request\_id & string & 再送識別ID & body \\ \hline
+        category\_id & string & カテゴリID & body \\ \hline
+        title & string & 投稿タイトル（200字以内） & body \\ \hline
+        description & string & 投稿説明文 & body \\ \hline
+        steps & array & 操作手順（任意） & body \\ \hline
+        media & array & 添付情報（任意） & body \\ \hline
+        files & file[] & 画像・動画（任意） & body \\ \hline
+        tag\_ids & array & タグID（任意） & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (201 Created)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        post\_id & string & 新規投稿ID & -- \\ \hline
+        message & string & 投稿完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+投稿者による公開・非公開の選択および公開確認は行わない．
+入力内容に不備がない場合はstatusをpublishedとして登録する．
+添付ファイルの送信にはmultipart/form-dataを使用し，
+media内のfile\_indexによりファイルを対応付ける．
+登録失敗時は公開せず，データベースとファイル間の整合性を保つ．
+
+% ========================================
+% 自分の投稿一覧取得
+% ========================================
+
+\subsubsection{自分の投稿一覧取得}
+
+\begin{enumerate}
+    \item 認証情報から投稿者を特定する．
+    \item postsから本人の投稿を取得する．
+    \item post\_reactionsからハート数を取得する．
+    \item 削除済み投稿を除外し，投稿一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me/posts}
+
+\begin{table}[H]
+    \centering
+    \caption{自分の投稿一覧取得API}
+    \label{tab:saito_api_my_posts}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        posts & array & 自分の投稿一覧 & -- \\ \hline
+        total & number & 該当投稿件数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+postsの各要素はpost\_id，title，category\_id，
+status，created\_at，updated\_atおよびheart\_countとする．
+
+% ========================================
+% 投稿詳細取得（編集用）
+% ========================================
+
+\subsubsection{投稿詳細取得（編集用）}
+
+\begin{enumerate}
+    \item 認証情報から投稿者を特定する．
+    \item 対象投稿が本人の投稿であることを確認する．
+    \item 編集に必要な投稿情報および関連情報を取得する．
+    \item 投稿詳細を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me/posts/\{post\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿詳細取得API（編集用）}
+    \label{tab:saito_api_post_edit_detail}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        post & object & 編集対象の投稿詳細 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+postにはpost\_id，title，category\_id，description，
+status，steps，mediaおよびtag\_idsを含める．
+
+% ========================================
+% 投稿情報更新
+% ========================================
+
+\subsubsection{投稿情報更新}
+
+\begin{enumerate}
+    \item 認証情報から投稿者を特定する．
+    \item 対象投稿の所有者，削除状態および投稿制限を確認する．
+    \item 更新内容のエラーチェックを行う．
+    \item postsの投稿情報および更新日時を更新する．
+    \item 公開状態を維持したままAI再判定を行い，結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{PUT /api/posts/\{post\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿情報更新API}
+    \label{tab:saito_api_post_update}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        title & string & 投稿タイトル（200字以内） & body \\ \hline
+        category\_id & string & カテゴリID & body \\ \hline
+        description & string & 投稿説明文 & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        message & string & 更新完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+本APIでは操作手順および画像の変更は行わない．
+
+% ========================================
+% 投稿削除
+% ========================================
+
+\subsubsection{投稿削除}
+
+\begin{enumerate}
+    \item 認証情報から投稿者を特定する．
+    \item 対象投稿が本人の投稿であることを確認する．
+    \item postsのstatusをdeletedへ変更する．
+    \item 投稿を公開検索および一覧から除外する．
+    \item 削除結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{DELETE /api/posts/\{post\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿削除API}
+    \label{tab:saito_api_post_delete}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        message & string & 削除完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+投稿の削除は論理削除とし，関連する操作手順および通報履歴を保持する．
+
+% ========================================
+% 投稿者マイページ
+% ========================================
+
+\subsection{投稿者マイページ}
+
+% ========================================
+% 投稿者実績取得
+% ========================================
+
+\subsubsection{投稿者実績取得}
+
+\begin{enumerate}
+    \item 認証情報から投稿者を特定する．
+    \item post\_reactionsから自身の投稿への累積ハート数を取得する．
+    \item 当月1日0時から翌月1日0時未満のハート数を集計する．
+    \item 累積ハート数をもとにランクおよび順位を取得する．
+    \item 実績情報を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/me/achievements}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿者実績取得API}
+    \label{tab:saito_api_achievements}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        heart\_count & number & 累積ハート数 & -- \\ \hline
+        tree\_heart\_count & number & 当月のハート数 & -- \\ \hline
+        tree\_period\_start & string & 当月1日0時 & -- \\ \hline
+        tree\_reset\_at & string & 翌月1日0時 & -- \\ \hline
+        rank & string & 投稿者ランク & -- \\ \hline
+        ranking & number & 投稿者順位 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+ありがとうの木の成長段階は画面側で判定する．
+毎月1日0時（日本時間）に成長用ハート数の集計期間を切り替える．
+累積ハート数および過去のリアクション履歴は保持する．
+
+% ========================================
+% 投稿者ランキング取得
+% ========================================
+
+\subsubsection{投稿者ランキング取得}
+
+\begin{enumerate}
+    \item 認証情報から投稿者を特定する．
+    \item 有効な投稿者の累積ハート数を集計する．
+    \item ハート数の降順に並べ替え，順位を算出する．
+    \item ランキング情報を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/posters/ranking}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿者ランキング取得API}
+    \label{tab:saito_api_ranking}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        ranking & array & ランキング一覧 & -- \\ \hline
+        total & number & 該当投稿者数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+rankingの各要素はuser\_id，display\_name，
+heart\_count，rankおよびpositionとする．
+同点の場合は同順位とする．
+
+% ========================================
+% 管理者ダッシュボード
+% ========================================
+
+\subsection{管理者ダッシュボード}
+
+% ========================================
+% ダッシュボード情報取得
+% ========================================
+
+\subsubsection{ダッシュボード情報取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 投稿数およびユーザー数を集計する．
+    \item 当月の投稿数およびアクティブユーザー数を集計する．
+    \item AI要確認件数，未対応通報数および問い合わせ数を取得する．
+    \item ダッシュボードに必要な情報を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/dashboard}
+
+\begin{table}[H]
+    \centering
+    \caption{ダッシュボード情報取得API}
+    \label{tab:saito_api_dashboard}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        post\_count & number & 全投稿数（削除済みを除く） & -- \\ \hline
+        user\_count & number & 全ユーザー数（退会・削除済みを除く） & -- \\ \hline
+        monthly\_posts & number & 当月の投稿数 & -- \\ \hline
+        monthly\_active\_users & number & 月間アクティブユーザー数 & -- \\ \hline
+        ai\_pending & number & AI要確認件数 & -- \\ \hline
+        report\_pending & number & 未対応通報数 & -- \\ \hline
+        inquiry\_pending & number & 未対応問い合わせ数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+月間アクティブユーザー数はuser\_activity\_dailyを参照し，
+同一利用者を重複して集計しない．
+
+% ========================================
+% ユーザー管理
+% ========================================
+
+\subsection{ユーザー管理}
+
+% ========================================
+% 通報されたユーザー一覧取得
+% ========================================
+
+\subsubsection{通報されたユーザー一覧取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item reportsから通報対象のユーザーを取得する．
+    \item usersと照合し，削除済みユーザーを除外する．
+    \item 同一ユーザーへの通報を集約する．
+    \item 未対応通報が存在するユーザーを優先し，一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/users}
+
+\begin{table}[H]
+    \centering
+    \caption{通報されたユーザー一覧取得API}
+    \label{tab:saito_api_admin_users}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        users & array & 通報されたユーザー一覧 & -- \\ \hline
+        total & number & 該当ユーザー数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+usersの各要素はuser\_id，display\_name，member\_type，
+account\_status，report\_count，pending\_countおよび
+latest\_report\_atとする．
+
+管理者によるユーザーの検索および絞り込みは不要とし，
+通報されたユーザーのみを一覧表示する．
+一覧から直接ユーザーの削除を実行可能とする．
+
+% ========================================
+% ユーザー詳細取得
+% ========================================
+
+\subsubsection{ユーザー詳細取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item ユーザーIDから対象ユーザーを特定する．
+    \item users，posts，reportsおよびuser\_actionsを参照する．
+    \item ユーザー詳細，通報履歴および対応履歴を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/users/\{user\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{ユーザー詳細取得API}
+    \label{tab:saito_api_admin_user_detail}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        user\_id & string & 対象ユーザーID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        user & object & ユーザー詳細情報 & -- \\ \hline
+        warning\_count & number & 警告回数 & -- \\ \hline
+        actions & array & 対応履歴 & -- \\ \hline
+        reports & array & 通報履歴 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+userには一覧項目に加えてfull\_name，phone\_number，
+post\_count，role，birth\_dateおよびcreated\_atを含める．
+個人情報は管理者の閲覧権限に応じて返却する．
+
+% ========================================
+% ユーザー対応・削除
+% ========================================
+
+\subsubsection{ユーザー対応・アカウント削除}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，対応権限を確認する．
+    \item 対象ユーザーおよび通報情報を確認する．
+    \item 警告，投稿制限，利用停止または削除を実行する．
+    \item user\_actionsに対応履歴を登録する．
+    \item 削除の場合はaccount\_statusをdeletedへ変更する．
+    \item 対象ユーザーへの未対応通報を対応済みにし，対応履歴を登録する．
+    \item 利用停止・削除の場合はセッションを無効化する．
+    \item 対応結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/admin/users/\{user\_id\}/actions}
+
+\begin{table}[H]
+    \centering
+    \caption{ユーザー対応・アカウント削除API}
+    \label{tab:saito_api_admin_user_action}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        user\_id & string & 対象ユーザーID & path \\ \hline
+        report\_id & string? & 通報ID（任意） & body \\ \hline
+        action & string & 対応種別（warn，restrict\_post，suspend，delete） & body \\ \hline
+        reason & string & 対応理由 & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        action\_id & string & 対応履歴ID & -- \\ \hline
+        account\_status & string & 更新後のユーザー状態 & -- \\ \hline
+        message & string & 対応完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+削除対象は通報されたユーザーとし，論理削除を行う．
+対応履歴および通報履歴は保持する．
+report\_actionsのuser\_action\_idに対応履歴IDを登録し，
+post\_action\_idはnullとする．
+
+% ========================================
+% 不適切投稿・通報管理
+% ========================================
+
+\subsection{不適切投稿・通報管理}
+
+% ========================================
+% AI要確認投稿一覧取得
+% ========================================
+
+\subsubsection{AI要確認投稿一覧取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item post\_ai\_reviewsからAI判定結果を取得する．
+    \item postsおよびreportsから対象投稿と通報数を取得する．
+    \item AI要確認投稿の一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/post-reviews}
+
+\begin{table}[H]
+    \centering
+    \caption{AI要確認投稿一覧取得API}
+    \label{tab:saito_api_post_reviews}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        status & string & 確認状態（任意） & query \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        posts & array & AI要確認投稿一覧 & -- \\ \hline
+        total & number & 該当投稿件数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+postsの各要素はpost\_id，title，author\_id，created\_at，
+ai\_level，ai\_reason，review\_statusおよびreport\_countとする．
+
+% ========================================
+% 管理者用投稿詳細取得
+% ========================================
+
+\subsubsection{管理者用投稿詳細取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 投稿IDから対象投稿を取得する．
+    \item 操作手順，画像，AI判定結果および通報情報を取得する．
+    \item 投稿詳細および投稿者情報を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/posts/\{post\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{管理者用投稿詳細取得API}
+    \label{tab:saito_api_admin_post_detail}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        post & object & 投稿詳細・公開状態・投稿者情報 & -- \\ \hline
+        ai\_review & object? & AI判定結果 & -- \\ \hline
+        reports & array & 通報情報 & -- \\ \hline
+        author\_post\_count & number & 投稿者の投稿数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 通報対象一覧取得
+% ========================================
+
+\subsubsection{通報対象一覧取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item reportsから通報された投稿およびユーザーを取得する．
+    \item 同一対象への複数の通報を集約する．
+    \item 未対応の対象を優先して並べ替える．
+    \item 通報された投稿一覧およびユーザー一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/reports}
+
+\begin{table}[H]
+    \centering
+    \caption{通報対象一覧取得API}
+    \label{tab:saito_api_reports}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_page & number & 投稿一覧ページ（任意） & query \\ \hline
+        user\_page & number & ユーザー一覧ページ（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        reported\_posts & array & 通報された投稿一覧 & -- \\ \hline
+        reported\_users & array & 通報されたユーザー一覧 & -- \\ \hline
+        post\_total & number & 通報対象投稿数 & -- \\ \hline
+        user\_total & number & 通報対象ユーザー数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+reported\_postsの各要素はpost\_id，title，author\_id，
+author\_name，report\_count，pending\_count，
+latest\_report\_atとする．
+
+reported\_usersの各要素はuser\_id，display\_name，
+member\_type，report\_count，pending\_count，
+latest\_report\_atとする．
+
+管理者による検索および絞り込み操作は不要とする．
+
+% ========================================
+% 通報詳細取得
+% ========================================
+
+\subsubsection{通報詳細取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 通報IDから対象の通報情報を取得する．
+    \item 通報対象の投稿またはユーザー情報を取得する．
+    \item report\_actionsから対応履歴を取得する．
+    \item 通報詳細を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/reports/\{report\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{通報詳細取得API}
+    \label{tab:saito_api_report_detail}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        report\_id & string & 通報ID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        report & object & 通報情報 & -- \\ \hline
+        target & object & 通報対象の詳細 & -- \\ \hline
+        actions & array & 通報対応履歴 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+reportにはreport\_id，reporter\_id，target\_post\_id，
+target\_user\_id，reason，status，created\_atおよび
+handled\_byを含める．
+
+% ========================================
+% 投稿・通報への対応
+% ========================================
+
+\subsubsection{投稿・通報への対応}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，対応権限を確認する．
+    \item 対象投稿および通報情報を確認する．
+    \item 公開継続，修正依頼，警告，非公開または削除を実行する．
+    \item post\_actionsに対応履歴を登録する．
+    \item 通報への対応時はreport\_actionsに対応履歴を登録する．
+    \item 必要に応じて通知を登録し，対応結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/admin/posts/\{post\_id\}/actions}
+
+\begin{table}[H]
+    \centering
+    \caption{投稿・通報への対応API}
+    \label{tab:saito_api_post_action}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        post\_id & string & 投稿ID & path \\ \hline
+        report\_id & string? & 通報ID（任意） & body \\ \hline
+        action & string & 対応種別（keep，request\_fix，warn，hide，delete） & body \\ \hline
+        reason & string & 対応理由 & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        action\_id & string & 対応履歴ID & -- \\ \hline
+        status & string & 更新後の投稿状態 & -- \\ \hline
+        message & string & 対応完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+非公開時は投稿状態をhidden，削除時はdeletedとする．
+report\_actionsのpost\_action\_idに対応履歴IDを登録し，
+user\_action\_idはnullとする．
+通報対応時はreportsのstatusおよびhandled\_byを更新する．
+
+% ========================================
+% 広告・タイアップ管理
+% ========================================
+
+\subsection{広告・タイアップ管理}
+
+% ========================================
+% タイアップ一覧取得
+% ========================================
+
+\subsubsection{タイアップ一覧取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item tieupsからタイアップ情報を取得する．
+    \item 掲載期間および登録状態から掲載状態を算出する．
+    \item タイアップ一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/tieups}
+
+\begin{table}[H]
+    \centering
+    \caption{タイアップ一覧取得API}
+    \label{tab:saito_api_tieups}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        tieups & array & タイアップ一覧 & -- \\ \hline
+        total & number & 該当件数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+tieupsの各要素はtieup\_id，company\_name，content，
+link\_url，starts\_at，ends\_at，placement，post\_id，
+certifiedおよびstatusとする．
+
+% ========================================
+% タイアップ詳細取得
+% ========================================
+
+\subsubsection{タイアップ詳細取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item タイアップIDから対象の情報を取得する．
+    \item 掲載先および認定対象情報を取得する．
+    \item タイアップ詳細を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/tieups/\{tieup\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{タイアップ詳細取得API}
+    \label{tab:saito_api_tieup_detail}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        tieup\_id & string & タイアップID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        tieup & object & タイアップ詳細情報 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 掲載先投稿候補取得
+% ========================================
+
+\subsubsection{掲載先投稿候補取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item postsから公開中の投稿を取得する．
+    \item 掲載先として選択可能な投稿候補を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/tieups/post-candidates}
+
+\begin{table}[H]
+    \centering
+    \caption{掲載先投稿候補取得API}
+    \label{tab:saito_api_tieup_candidates}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        keyword & string & 検索語（任意） & query \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        posts & array & 掲載先投稿候補 & -- \\ \hline
+        total & number & 該当件数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+postsの各要素はpost\_id，titleおよびauthor\_idとする．
+
+% ========================================
+% タイアップ新規登録
+% ========================================
+
+\subsubsection{タイアップ新規登録}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 企業情報，掲載内容，掲載期間および掲載場所を検証する．
+    \item 掲載先投稿および認定対象を確認する．
+    \item tieupsにタイアップ情報を登録する．
+    \item 登録結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/admin/tieups}
+
+\begin{table}[H]
+    \centering
+    \caption{タイアップ新規登録API}
+    \label{tab:saito_api_tieup_create}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        company\_name & string & 企業名 & body \\ \hline
+        content & string & 掲載内容 & body \\ \hline
+        link\_url & string & リンク先URL & body \\ \hline
+        starts\_at & string & 掲載開始日時 & body \\ \hline
+        ends\_at & string & 掲載終了日時 & body \\ \hline
+        placement & string & 掲載場所（post，dedicated） & body \\ \hline
+        post\_id & string? & 掲載先投稿ID & body \\ \hline
+        certified & boolean & 認定マークの有無 & body \\ \hline
+        certified\_user\_id & string? & 認定対象のユーザーID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (201 Created)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        tieup\_id & string & 新規タイアップID & -- \\ \hline
+        message & string & 登録完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+既存投稿に掲載する場合はpost\_idを必須とし，
+専用ページに掲載する場合はnullとする．
+
+% ========================================
+% タイアップ情報更新
+% ========================================
+
+\subsubsection{タイアップ情報更新}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 対象タイアップおよび更新内容を確認する．
+    \item 更新内容を検証する．
+    \item tieupsのタイアップ情報を更新する．
+    \item 更新結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{PUT /api/admin/tieups/\{tieup\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{タイアップ情報更新API}
+    \label{tab:saito_api_tieup_update}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        tieup\_id & string & タイアップID & path \\ \hline
+        company\_name & string & 企業名 & body \\ \hline
+        content & string & 掲載内容 & body \\ \hline
+        link\_url & string & リンク先URL & body \\ \hline
+        starts\_at & string & 掲載開始日時 & body \\ \hline
+        ends\_at & string & 掲載終了日時 & body \\ \hline
+        placement & string & 掲載場所 & body \\ \hline
+        post\_id & string? & 掲載先投稿ID & body \\ \hline
+        certified & boolean & 認定マークの有無 & body \\ \hline
+        certified\_user\_id & string? & 認定対象のユーザーID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        message & string & 更新完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% タイアップ削除
+% ========================================
+
+\subsubsection{タイアップ削除}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 対象タイアップを確認する．
+    \item タイアップを削除状態へ変更する．
+    \item 当該タイアップに関連する掲載および認定表示を終了する．
+    \item 削除結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{DELETE /api/admin/tieups/\{tieup\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{タイアップ削除API}
+    \label{tab:saito_api_tieup_delete}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        tieup\_id & string & タイアップID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        message & string & 削除完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+タイアップ削除時に関連する投稿自体の削除は行わない．
+他の有効な契約に基づく認定状態は保持する．
+
+% ========================================
+% お知らせ・イベント管理
+% ========================================
+
+\subsection{お知らせ・イベント管理}
+
+% ========================================
+% お知らせ一覧取得
+% ========================================
+
+\subsubsection{お知らせ一覧取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item noticesからお知らせ情報を取得する．
+    \item 掲載期間および公開設定から掲載状態を算出する．
+    \item notice\_viewsから閲覧数を取得する．
+    \item お知らせ一覧を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/notices}
+
+\begin{table}[H]
+    \centering
+    \caption{お知らせ一覧取得API}
+    \label{tab:saito_api_notices}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        page & number & ページ番号（任意） & query \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        notices & array & お知らせ一覧 & -- \\ \hline
+        total & number & 該当件数 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+noticesの各要素はnotice\_id，notice\_type，title，
+audience，starts\_at，ends\_at，statusおよびview\_countとする．
+
+% ========================================
+% お知らせ詳細取得
+% ========================================
+
+\subsubsection{お知らせ詳細取得}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item お知らせIDから対象のお知らせを取得する．
+    \item 編集に必要な情報および画像URLを返却する．
+\end{enumerate}
+
+\noindent
+\texttt{GET /api/admin/notices/\{notice\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{お知らせ詳細取得API}
+    \label{tab:saito_api_notice_detail}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        notice\_id & string & お知らせID & path \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        notice & object & お知らせ詳細情報 & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+noticeには一覧項目に加えてmessage，
+image\_urlおよびpublish\_statusを含める．
+
+% ========================================
+% お知らせ・イベント新規登録
+% ========================================
+
+\subsubsection{お知らせ・イベント新規登録}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 入力されたお知らせ情報を検証する．
+    \item 添付画像が存在する場合は保存する．
+    \item noticesにお知らせ情報を登録する．
+    \item 公開開始時に配信対象のユーザーへ通知を登録する．
+    \item 登録結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{POST /api/admin/notices}
+
+\begin{table}[H]
+    \centering
+    \caption{お知らせ・イベント新規登録API}
+    \label{tab:saito_api_notice_create}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        notice\_type & string & 種類（notice，event，column，official） & body \\ \hline
+        title & string & タイトル（200字以内） & body \\ \hline
+        message & string & 本文 & body \\ \hline
+        image & file? & 添付画像（任意） & body \\ \hline
+        starts\_at & string & 掲載開始日時 & body \\ \hline
+        ends\_at & string & 掲載終了日時 & body \\ \hline
+        audience & string & 配信対象（all，learner，poster） & body \\ \hline
+        publish\_status & string & 公開設定（published，draft） & body \\ \hline
+        request\_id & string & 再送識別ID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (201 Created)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        notice\_id & string & 新規お知らせID & -- \\ \hline
+        status & string & 公開状態 & -- \\ \hline
+        message & string & 登録完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+下書きの場合は配信しない．
+公開開始日時が未来の場合は予約状態とする．
+同一のお知らせに対する重複通知は行わない．
+
+% ========================================
+% お知らせ・イベント情報更新
+% ========================================
+
+\subsubsection{お知らせ・イベント情報更新}
+
+\begin{enumerate}
+    \item 認証情報から管理者を特定し，権限を確認する．
+    \item 対象のお知らせおよび更新内容を確認する．
+    \item 入力内容を検証する．
+    \item noticesのお知らせ情報を更新する．
+    \item 公開状態および配信対象を再計算する．
+    \item 未配信の対象ユーザーにのみ通知し，更新結果を返却する．
+\end{enumerate}
+
+\noindent
+\texttt{PUT /api/admin/notices/\{notice\_id\}}
+
+\begin{table}[H]
+    \centering
+    \caption{お知らせ・イベント情報更新API}
+    \label{tab:saito_api_notice_update}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|l|}
+        \hline
+        \multicolumn{4}{|l|}{\textbf{Request}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        token & string & 認証トークン & header \\ \hline
+        notice\_id & string & お知らせID & path \\ \hline
+        notice\_type & string & お知らせ種別 & body \\ \hline
+        title & string & タイトル（200字以内） & body \\ \hline
+        message & string & 本文 & body \\ \hline
+        image & file? & 添付画像（任意） & body \\ \hline
+        starts\_at & string & 掲載開始日時 & body \\ \hline
+        ends\_at & string & 掲載終了日時 & body \\ \hline
+        audience & string & 配信対象 & body \\ \hline
+        publish\_status & string & 公開設定 & body \\ \hline
+        request\_id & string & 再送識別ID & body \\ \hline
+        \multicolumn{4}{|l|}{\textbf{Response (200 OK)}} \\ \hline
+        パラメータ & 型 & 内容 & 場所 \\ \hline
+        status & string & 更新後の公開状態 & -- \\ \hline
+        message & string & 更新完了メッセージ & -- \\ \hline
+    \end{tabularx}
+\end{table}
+
+添付画像が指定されない場合は既存画像を保持する．
+
+% ========================================
+% データベース設計との対応
+% ========================================
+
+\subsection{データベース設計との対応}
+
+本章で定義したAPIは，データベース設計に記載した
+各テーブルを参照または更新する．
+データの整合性を確保するため，以下の共通処理を行う．
+
+\begin{itemize}
+    \item 電話番号には一意制約を設定する．
+
+    \item SMS認証コードは平文で保存せず，
+          有効期限および使用状態を管理する．
+
+    \item 利用停止・削除済みユーザーの認証を許可しない．
+
+    \item 投稿登録時は入力内容を確認し，
+          正常に登録された投稿を自動公開する．
+
+    \item ポイント制度は廃止し，
+          ユニコインのみを残高管理の対象とする．
+
+    \item ありがとうの木の成長用ハート数は
+          毎月1日0時（日本時間）に集計期間を切り替える．
+
+    \item 通報対象には投稿IDまたはユーザーIDの
+          いずれか一方のみを指定する．
+
+    \item report\_actionsにはuser\_action\_idまたは
+          post\_action\_idのいずれか一方のみを登録する．
+
+    \item 投稿およびユーザーの削除は論理削除とする．
+
+    \item ユニコインの交換処理など複数テーブルを更新する処理は，
+          同一トランザクションで実行する．
+
+    \item request\_idを用いるAPIでは，利用者ID，操作名，
+          request\_idの組によって再送を識別する．
+          同一内容の再送には前回の処理結果を返却し，
+          内容が異なる場合は409を返却する．
+\end{itemize}
+
+なお，SMS認証の試行上限，セッション有効期限，
+ありがとうの木の成長段階およびランクの判定基準については，
+実装前に確定する．
+テーブル名およびカラム名は最終的なデータベース設計と統一する．
+
+\endgroup
