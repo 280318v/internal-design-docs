@@ -1,0 +1,902 @@
+\section{データベース・ネットワーク設計}
+
+\subsection{データベース}
+
+本システムで用いるデータベースのER図を
+図\ref{fig:densapo_er}から図\ref{fig:densapo_er4}に示す．
+
+% 前回の修正版ER図（全4ページ）に対応
+% ER図のファイル名および保存先は実際の構成に合わせる
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[
+        page=1,
+        width=\textwidth,
+        height=0.75\textheight,
+        keepaspectratio
+    ]{chapters/images/saito/ER_1.pdf}
+    \caption{本システムにおけるER図（基本テーブル）}
+    \label{fig:densapo_er}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[
+        page=2,
+        width=\textwidth,
+        height=0.75\textheight,
+        keepaspectratio
+    ]{chapters/images/saito/ER_2.pdf}
+    \caption{本システムにおけるER図（ユニコイン・キャラクター）}
+    \label{fig:densapo_er2}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[
+        page=3,
+        width=\textwidth,
+        height=0.75\textheight,
+        keepaspectratio
+    ]{chapters/images/saito/ER_3.pdf}
+    \caption{本システムにおけるER図（投稿・会員実績・認証）}
+    \label{fig:densapo_er3}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[
+        page=4,
+        width=\textwidth,
+        height=0.75\textheight,
+        keepaspectratio
+    ]{chapters/images/saito/ER_4.pdf}
+    \caption{本システムにおけるER図（管理・タイアップ・お知らせ）}
+    \label{fig:densapo_er4}
+\end{figure}
+
+本システムでは，PostgreSQLを用いる．
+全てのデータリストを以下の表に示す．
+テーブル名およびカラム名はSQLで使用するため英語で表記する．
+主キーをPK，外部キーをFK，NOT NULLをNNと略称する．
+また，日時の管理にはtimestamptz型を使用する．
+
+% 表のレイアウト設定
+\begingroup
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+
+% ========================================
+% 基本テーブル
+% ========================================
+
+\subsubsection{基本テーブル}
+
+% ========================================
+% ユーザー
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{ユーザー（users）}
+    \label{tab:db_users}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & user\_id & bigint & $\bigcirc$ & ユーザーID（自動連番） \\ \hline
+        & & display\_name & varchar(64) & $\bigcirc$ & 表示名 \\ \hline
+        & & email & varchar(255) & & メールアドレス（任意） \\ \hline
+        & & password\_hash & varchar(255) & $\bigcirc$ & 自動生成したパスワードのハッシュ値 \\ \hline
+        & & role & varchar(20) & $\bigcirc$ & 権限（user，admin） \\ \hline
+        & & account\_status & varchar(20) & $\bigcirc$ & 会員状態（有効，停止，退会，削除） \\ \hline
+        & & certification\_status & varchar(20) & $\bigcirc$ & 認定状態（未認定，認定） \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 登録日時 \\ \hline
+        & & updated\_at & timestamptz & $\bigcirc$ & 更新日時 \\ \hline
+        & & full\_name & varchar(100) & & 氏名 \\ \hline
+        & & phone\_number & varchar(20) & $\bigcirc$ & 電話番号（一意） \\ \hline
+        & & sex & varchar(20) & & 性別 \\ \hline
+        & & birth\_date & date & & 生年月日 \\ \hline
+        & & member\_type & varchar(20) & & 会員区分（learner，poster） \\ \hline
+        & & admin\_role & varchar(30) & & 管理者内の権限 \\ \hline
+        & & icon\_path & varchar(500) & & アイコン画像の保存先 \\ \hline
+        & & bio & text & & 自己紹介 \\ \hline
+        & & achievements & text & & 実績情報 \\ \hline
+        & & posting\_restricted & boolean & $\bigcirc$ & 投稿制限の有無 \\ \hline
+    \end{tabularx}
+\end{table}
+
+電話番号には一意制約を設定する．
+パスワードはサーバー側で自動生成し，ハッシュ化して保存する．
+ユーザーの削除時はaccount\_statusをdeletedに変更し，
+論理削除を行う．
+
+% ========================================
+% ユーザー設定
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{ユーザー設定（user\_settings）}
+    \label{tab:db_user_settings}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        & & notifications\_enabled & boolean & $\bigcirc$ & 通知の有効・無効 \\ \hline
+        & & font\_size & varchar(20) & $\bigcirc$ & 文字サイズ（small，normal，large） \\ \hline
+    \end{tabularx}
+\end{table}
+
+user\_idはusersのuser\_idを参照する．
+
+% ========================================
+% カテゴリ
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{カテゴリ（categories）}
+    \label{tab:db_categories}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & category\_id & bigint & $\bigcirc$ & カテゴリID（自動連番） \\ \hline
+        & & category\_name & varchar(100) & $\bigcirc$ & カテゴリ名 \\ \hline
+        & & display\_order & integer & $\bigcirc$ & 表示順 \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 投稿
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{投稿（posts）}
+    \label{tab:db_posts}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & post\_id & bigint & $\bigcirc$ & 投稿ID（自動連番） \\ \hline
+        & $\bigcirc$ & author\_id & bigint & $\bigcirc$ & 投稿者のユーザーID \\ \hline
+        & $\bigcirc$ & category\_id & bigint & $\bigcirc$ & カテゴリID \\ \hline
+        & & title & varchar(200) & $\bigcirc$ & 投稿タイトル \\ \hline
+        & & description & text & $\bigcirc$ & 投稿の説明文 \\ \hline
+        & & status & varchar(20) & $\bigcirc$ & 投稿状態（published，hidden，deleted） \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 作成日時 \\ \hline
+        & & updated\_at & timestamptz & $\bigcirc$ & 更新日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+author\_idはusersのuser\_idを参照し，
+category\_idはcategoriesのcategory\_idを参照する．
+
+投稿登録時に入力内容の検証を行い，
+正常に登録された場合はstatusをpublishedとする．
+投稿者による公開・非公開の選択は行わない．
+また，削除時はstatusをdeletedに変更する．
+
+% ========================================
+% 投稿手順
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{投稿手順（post\_steps）}
+    \label{tab:db_post_steps}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & step\_id & bigint & $\bigcirc$ & 手順ID（自動連番） \\ \hline
+        & $\bigcirc$ & post\_id & bigint & $\bigcirc$ & 投稿ID \\ \hline
+        & & step\_number & integer & $\bigcirc$ & 手順番号 \\ \hline
+        & & instruction & text & $\bigcirc$ & 操作手順の説明 \\ \hline
+    \end{tabularx}
+\end{table}
+
+post\_idはpostsのpost\_idを参照する．
+同一投稿内で手順番号が重複しないように，
+post\_idとstep\_numberの組に一意制約を設定する．
+
+% ========================================
+% 投稿メディア
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{投稿メディア（post\_media）}
+    \label{tab:db_post_media}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & media\_id & bigint & $\bigcirc$ & メディアID（自動連番） \\ \hline
+        & $\bigcirc$ & post\_id & bigint & $\bigcirc$ & 投稿ID \\ \hline
+        & $\bigcirc$ & step\_id & bigint & & 手順ID \\ \hline
+        & & media\_type & varchar(20) & $\bigcirc$ & メディア種別（image，video） \\ \hline
+        & & file\_path & varchar(500) & $\bigcirc$ & ファイルの保存先 \\ \hline
+        & & display\_order & integer & $\bigcirc$ & 表示順 \\ \hline
+    \end{tabularx}
+\end{table}
+
+post\_idはpostsのpost\_idを参照し，
+step\_idはpost\_stepsのstep\_idを参照する．
+特定の手順に関連しないメディアの場合はstep\_idをNULLとする．
+
+% ========================================
+% タグ
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{タグ（tags）}
+    \label{tab:db_tags}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & tag\_id & bigint & $\bigcirc$ & タグID（自動連番） \\ \hline
+        & & tag\_name & varchar(100) & $\bigcirc$ & 検索用タグ名（一意） \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 投稿タグ関連
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{投稿タグ関連（post\_tags）}
+    \label{tab:db_post_tags}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & post\_id & bigint & $\bigcirc$ & 投稿ID \\ \hline
+        $\bigcirc$ & $\bigcirc$ & tag\_id & bigint & $\bigcirc$ & タグID \\ \hline
+    \end{tabularx}
+\end{table}
+
+post\_idとtag\_idの組を複合主キーとする．
+
+% ========================================
+% 質問
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{質問（questions）}
+    \label{tab:db_questions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & question\_id & bigint & $\bigcirc$ & 質問ID（自動連番） \\ \hline
+        & $\bigcirc$ & asker\_id & bigint & $\bigcirc$ & 質問者のユーザーID \\ \hline
+        & $\bigcirc$ & post\_id & bigint & & 投稿ID \\ \hline
+        & & question\_text & text & $\bigcirc$ & 質問内容 \\ \hline
+        & & status & varchar(20) & $\bigcirc$ & 質問状態（受付中，回答済み，終了） \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 質問日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+asker\_idはusersのuser\_idを参照し，
+post\_idはpostsのpost\_idを参照する．
+
+% ========================================
+% 回答
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{回答（answers）}
+    \label{tab:db_answers}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & answer\_id & bigint & $\bigcirc$ & 回答ID（自動連番） \\ \hline
+        & $\bigcirc$ & question\_id & bigint & $\bigcirc$ & 質問ID \\ \hline
+        & $\bigcirc$ & responder\_id & bigint & $\bigcirc$ & 回答者のユーザーID \\ \hline
+        & & answer\_text & text & $\bigcirc$ & 回答内容 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 回答日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+question\_idはquestionsのquestion\_idを参照し，
+responder\_idはusersのuser\_idを参照する．
+
+% ========================================
+% 通知
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{通知（notifications）}
+    \label{tab:db_notifications}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & notification\_id & bigint & $\bigcirc$ & 通知ID（自動連番） \\ \hline
+        & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & 通知先のユーザーID \\ \hline
+        & & title & varchar(200) & $\bigcirc$ & 通知タイトル \\ \hline
+        & & message & text & $\bigcirc$ & 通知本文 \\ \hline
+        & & is\_read & boolean & $\bigcirc$ & 既読状態 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 通知日時 \\ \hline
+        & $\bigcirc$ & notice\_id & bigint & & お知らせID \\ \hline
+    \end{tabularx}
+\end{table}
+
+notice\_idはnoticesのnotice\_idを参照する．
+お知らせに関連しない通知の場合はNULLとする．
+お知らせの重複配信を防ぐため，
+notice\_idとuser\_idの組に一意制約を設定する．
+
+% ========================================
+% 通報
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{通報（reports）}
+    \label{tab:db_reports}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & report\_id & bigint & $\bigcirc$ & 通報ID（自動連番） \\ \hline
+        & $\bigcirc$ & reporter\_id & bigint & $\bigcirc$ & 通報者のユーザーID \\ \hline
+        & $\bigcirc$ & target\_post\_id & bigint & & 通報対象の投稿ID \\ \hline
+        & $\bigcirc$ & target\_user\_id & bigint & & 通報対象のユーザーID \\ \hline
+        & $\bigcirc$ & handled\_by & bigint & & 対応管理者のユーザーID \\ \hline
+        & & reason & text & $\bigcirc$ & 通報理由 \\ \hline
+        & & status & varchar(20) & $\bigcirc$ & 対応状態（未対応，完了） \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 通報日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+target\_post\_idとtarget\_user\_idのいずれか一方のみを設定する．
+通報対象の投稿IDおよびユーザーIDごとに情報を集約し，
+管理者画面に通報対象一覧を表示する．
+
+% ========================================
+% 問い合わせ
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{問い合わせ（inquiries）}
+    \label{tab:db_inquiries}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & inquiry\_id & bigint & $\bigcirc$ & 問い合わせID（自動連番） \\ \hline
+        & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & 問い合わせを行ったユーザーID \\ \hline
+        & $\bigcirc$ & handled\_by & bigint & & 対応管理者のユーザーID \\ \hline
+        & & subject & varchar(200) & $\bigcirc$ & 問い合わせ件名 \\ \hline
+        & & message & text & $\bigcirc$ & 問い合わせ内容 \\ \hline
+        & & status & varchar(20) & $\bigcirc$ & 対応状態（未対応，対応中，完了） \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 受付日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% バージョン管理
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{バージョン管理（app\_versions）}
+    \label{tab:db_app_versions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & version\_id & bigint & $\bigcirc$ & バージョンID（自動連番） \\ \hline
+        & & version\_number & varchar(30) & $\bigcirc$ & バージョン番号（一意） \\ \hline
+        & & release\_notes & text & & 更新内容 \\ \hline
+        & & released\_at & timestamptz & & 公開日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% ユニコイン・キャラクター
+% ========================================
+
+\subsubsection{ユニコイン・キャラクター関連テーブル}
+
+% ========================================
+% ユニコイン残高
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{ユニコイン残高（coin\_wallets）}
+    \label{tab:db_coin_wallets}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        & & coin\_balance & integer & $\bigcirc$ & 現在のユニコイン残高 \\ \hline
+    \end{tabularx}
+\end{table}
+
+学習者のユニコイン残高を管理する．
+初期残高を0とし，負の値を許容しない．
+ユニコイン残高は学習者のマイページに表示する．
+
+% ========================================
+% ユニコイン取引
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{ユニコイン取引（coin\_transactions）}
+    \label{tab:db_coin_transactions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & transaction\_id & bigint & $\bigcirc$ & 取引ID（自動連番） \\ \hline
+        & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        & $\bigcirc$ & item\_id & bigint & & 交換対象アイテムID \\ \hline
+        & & delta & integer & $\bigcirc$ & ユニコイン増減数 \\ \hline
+        & & balance\_after & integer & $\bigcirc$ & 取引後の残高 \\ \hline
+        & & reason & varchar(30) & $\bigcirc$ & 取引理由 \\ \hline
+        & & request\_id & varchar(64) & $\bigcirc$ & 再送識別ID \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 取引日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+ユニコインの取得時はdeltaを正の値，
+使用時は負の値として記録する．
+balance\_afterは負の値を許容しない．
+
+% ========================================
+% アイテム
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{アイテム（items）}
+    \label{tab:db_items}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & item\_id & bigint & $\bigcirc$ & アイテムID（自動連番） \\ \hline
+        & & item\_type & varchar(20) & $\bigcirc$ & アイテム種別（character，costume，background） \\ \hline
+        & & name & varchar(100) & $\bigcirc$ & アイテム名 \\ \hline
+        & & price & integer & $\bigcirc$ & 交換に必要なユニコイン数 \\ \hline
+        & & image\_path & varchar(500) & $\bigcirc$ & アイテム画像の保存先 \\ \hline
+        & $\bigcirc$ & character\_id & bigint & & 対応キャラクターID \\ \hline
+        & & is\_active & boolean & $\bigcirc$ & アイテムの有効状態 \\ \hline
+    \end{tabularx}
+\end{table}
+
+character\_idはitemsのitem\_idを参照する．
+特定のキャラクターに対応しないアイテムの場合はNULLとする．
+priceは負の値を許容しない．
+
+% ========================================
+% 所持アイテム
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{所持アイテム（user\_items）}
+    \label{tab:db_user_items}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        $\bigcirc$ & $\bigcirc$ & item\_id & bigint & $\bigcirc$ & 所持アイテムID \\ \hline
+        & & acquired\_at & timestamptz & $\bigcirc$ & アイテム取得日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+user\_idとitem\_idの組を複合主キーとし，
+同一アイテムの重複所持を防止する．
+
+% ========================================
+% 使用アイテム
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{使用アイテム（user\_equipment）}
+    \label{tab:db_user_equipment}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        & $\bigcirc$ & character\_id & bigint & $\bigcirc$ & 使用中のキャラクターID \\ \hline
+        & $\bigcirc$ & costume\_id & bigint & & 使用中の衣装ID \\ \hline
+        & $\bigcirc$ & background\_id & bigint & & 使用中の背景ID \\ \hline
+    \end{tabularx}
+\end{table}
+
+character\_id，costume\_idおよびbackground\_idは
+itemsのitem\_idを参照する．
+所持していないアイテムは使用できないものとする．
+
+% ========================================
+% 投稿・会員実績・認証
+% ========================================
+
+\subsubsection{投稿・会員実績・認証関連テーブル}
+
+% ========================================
+% 投稿ハート
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{投稿ハート（post\_reactions）}
+    \label{tab:db_post_reactions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & post\_id & bigint & $\bigcirc$ & 投稿ID \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ハートを付与したユーザーID \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & ハート付与日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+post\_idとuser\_idの組を複合主キーとする．
+これにより，同一ユーザーによる同一投稿への
+重複したハートの付与を防止する．
+
+ありがとうの木の成長段階に使用するハート数は，
+created\_atを参照し，当月1日0時から
+翌月1日0時未満までに付与されたハートを集計する．
+
+毎月1日0時（日本時間）に集計期間を切り替える．
+過去のハートや累積実績は削除しない．
+ありがとうの木の画像および成長段階の判定は画面側で行う．
+
+% ========================================
+% API再送管理
+% ========================================
+
+% api_request_replays は物理テーブル名の暫定案
+% 実際のDBで別名を使用している場合は統一する
+
+\begin{table}[H]
+    \centering
+    \caption{API再送管理（api\_request\_replays）}
+    \label{tab:db_api_request_replays}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        $\bigcirc$ & & operation & varchar(50) & $\bigcirc$ & API操作名 \\ \hline
+        $\bigcirc$ & & request\_id & varchar(64) & $\bigcirc$ & 再送識別ID \\ \hline
+        & & payload\_hash & varchar(64) & $\bigcirc$ & リクエスト内容のハッシュ値 \\ \hline
+        & & result & jsonb & $\bigcirc$ & APIの処理結果 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 登録日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+user\_id，operationおよびrequest\_idの組を
+複合主キーとする．
+同一リクエストが再送された場合は，
+保存済みの処理結果を返却する．
+これにより，投稿の重複登録やユニコインの重複消費を防止する．
+
+% ========================================
+% 日別利用履歴
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{日別利用履歴（user\_activity\_daily）}
+    \label{tab:db_user_activity_daily}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        $\bigcirc$ & & activity\_date & date & $\bigcirc$ & 利用日 \\ \hline
+    \end{tabularx}
+\end{table}
+
+user\_idとactivity\_dateの組を複合主キーとする．
+本テーブルを使用して，管理者ダッシュボードに表示する
+アクティブユーザー数を集計する．
+
+% ========================================
+% ログインセッション
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{ログインセッション（auth\_sessions）}
+    \label{tab:db_auth_sessions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & session\_id & uuid & $\bigcirc$ & セッションID \\ \hline
+        & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & ユーザーID \\ \hline
+        & & token\_digest & varchar(255) & $\bigcirc$ & 認証トークンのダイジェスト（一意） \\ \hline
+        & & expires\_at & timestamptz & $\bigcirc$ & セッションの有効期限 \\ \hline
+        & & revoked\_at & timestamptz & & セッションの失効日時 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & セッション作成日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+認証トークンは平文で保存せず，ダイジェストを保存する．
+ログアウト，利用停止およびアカウント削除時には
+revoked\_atを更新し，セッションを無効化する．
+
+
+% ========================================
+% 管理・タイアップ・お知らせ
+% ========================================
+
+\subsubsection{管理・タイアップ・お知らせ関連テーブル}
+
+% ========================================
+% ユーザー対応履歴
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{ユーザー対応履歴（user\_actions）}
+    \label{tab:db_user_actions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & action\_id & bigint & $\bigcirc$ & 対応履歴ID（自動連番） \\ \hline
+        & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & 対応対象のユーザーID \\ \hline
+        & $\bigcirc$ & admin\_id & bigint & $\bigcirc$ & 対応を行った管理者ID \\ \hline
+        & & action & varchar(30) & $\bigcirc$ & 対応種別（警告，投稿制限，停止，削除） \\ \hline
+        & & reason & text & $\bigcirc$ & 対応理由 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 対応日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+user\_idおよびadmin\_idはusersのuser\_idを参照する．
+通報されたユーザーを管理者が削除した際も，
+本テーブルに対応履歴を登録する．
+
+% ========================================
+% AI投稿判定
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{AI投稿判定（post\_ai\_reviews）}
+    \label{tab:db_post_ai_reviews}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & review\_id & bigint & $\bigcirc$ & AI判定ID（自動連番） \\ \hline
+        & $\bigcirc$ & post\_id & bigint & $\bigcirc$ & 判定対象の投稿ID \\ \hline
+        & & post\_updated\_at & timestamptz & $\bigcirc$ & 判定対象投稿の更新日時 \\ \hline
+        & & ai\_level & varchar(20) & & AI判定レベル \\ \hline
+        & & ai\_reason & text & & AI判定理由 \\ \hline
+        & & findings & jsonb & & 不適切と判定された箇所 \\ \hline
+        & & keywords & jsonb & & 判定対象キーワード \\ \hline
+        & & review\_status & varchar(20) & $\bigcirc$ & 確認状態 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 判定日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+投稿登録後にAIによる判定を実行し，
+判定結果を本テーブルに保存する．
+AI判定のみで投稿の削除は行わない．
+
+% ========================================
+% 投稿対応履歴
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{投稿対応履歴（post\_actions）}
+    \label{tab:db_post_actions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & action\_id & bigint & $\bigcirc$ & 対応履歴ID（自動連番） \\ \hline
+        & $\bigcirc$ & post\_id & bigint & $\bigcirc$ & 対応対象の投稿ID \\ \hline
+        & $\bigcirc$ & admin\_id & bigint & $\bigcirc$ & 対応を行った管理者ID \\ \hline
+        & & action & varchar(30) & $\bigcirc$ & 対応種別（公開継続，修正依頼，警告，非公開，削除） \\ \hline
+        & & reason & text & $\bigcirc$ & 対応理由 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 対応日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+% ========================================
+% 通報対応履歴
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{通報対応履歴（report\_actions）}
+    \label{tab:db_report_actions}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & report\_action\_id & bigint & $\bigcirc$ & 通報対応履歴ID（自動連番） \\ \hline
+        & $\bigcirc$ & report\_id & bigint & $\bigcirc$ & 通報ID \\ \hline
+        & $\bigcirc$ & user\_action\_id & bigint & & ユーザー対応履歴ID \\ \hline
+        & $\bigcirc$ & post\_action\_id & bigint & & 投稿対応履歴ID \\ \hline
+        & $\bigcirc$ & admin\_id & bigint & $\bigcirc$ & 対応を行った管理者ID \\ \hline
+        & & action & varchar(30) & $\bigcirc$ & 対応内容 \\ \hline
+        & & reason & text & $\bigcirc$ & 対応理由 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 対応日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+user\_action\_idはuser\_actionsのaction\_idを参照する．
+post\_action\_idはpost\_actionsのaction\_idを参照する．
+user\_action\_idおよびpost\_action\_idのうち，
+いずれか一方のみを設定する．
+
+% ========================================
+% タイアップ
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{タイアップ（tieups）}
+    \label{tab:db_tieups}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & tieup\_id & bigint & $\bigcirc$ & タイアップID（自動連番） \\ \hline
+        & & company\_name & varchar(200) & $\bigcirc$ & 企業名 \\ \hline
+        & & content & text & $\bigcirc$ & タイアップ掲載内容 \\ \hline
+        & & link\_url & varchar(500) & & リンク先URL \\ \hline
+        & & starts\_at & timestamptz & $\bigcirc$ & 掲載開始日時 \\ \hline
+        & & ends\_at & timestamptz & $\bigcirc$ & 掲載終了日時 \\ \hline
+        & & placement & varchar(20) & $\bigcirc$ & 掲載場所（post，dedicated） \\ \hline
+        & $\bigcirc$ & post\_id & bigint & & 掲載先の投稿ID \\ \hline
+        & & certified & boolean & $\bigcirc$ & 認定マークの有無 \\ \hline
+        & $\bigcirc$ & certified\_user\_id & bigint & & 認定対象ユーザーID \\ \hline
+        & & is\_deleted & boolean & $\bigcirc$ & 削除状態 \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 登録日時 \\ \hline
+        & & updated\_at & timestamptz & $\bigcirc$ & 更新日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+既存投稿への掲載の場合はpost\_idを設定し，
+専用ページの場合はNULLとする．
+掲載状態は掲載期間および削除状態をもとに判定する．
+
+% ========================================
+% お知らせ・イベント
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{お知らせ・イベント（notices）}
+    \label{tab:db_notices}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & & notice\_id & bigint & $\bigcirc$ & お知らせID（自動連番） \\ \hline
+        & & notice\_type & varchar(20) & $\bigcirc$ & 種類（お知らせ，イベント，コラム，公式情報） \\ \hline
+        & & title & varchar(200) & $\bigcirc$ & タイトル \\ \hline
+        & & message & text & $\bigcirc$ & 本文 \\ \hline
+        & & image\_path & varchar(500) & & 画像ファイルの保存先 \\ \hline
+        & & starts\_at & timestamptz & $\bigcirc$ & 掲載開始日時 \\ \hline
+        & & ends\_at & timestamptz & $\bigcirc$ & 掲載終了日時 \\ \hline
+        & & audience & varchar(20) & $\bigcirc$ & 配信対象（all，learner，poster） \\ \hline
+        & & publish\_status & varchar(20) & $\bigcirc$ & 公開設定（published，draft） \\ \hline
+        & $\bigcirc$ & created\_by & bigint & $\bigcirc$ & 登録した管理者のユーザーID \\ \hline
+        & & created\_at & timestamptz & $\bigcirc$ & 登録日時 \\ \hline
+        & & updated\_at & timestamptz & $\bigcirc$ & 更新日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+掲載開始日時，掲載終了日時および公開設定によって，
+公開中，予約，下書き等の掲載状態を判定する．
+
+% ========================================
+% お知らせ閲覧
+% ========================================
+
+\begin{table}[H]
+    \centering
+    \caption{お知らせ閲覧（notice\_views）}
+    \label{tab:db_notice_views}
+    \small
+    \begin{tabularx}{\textwidth}{|c|c|l|l|c|X|}
+        \hline
+        PK & FK & カラム名 & 型 & NN & カラム内容 \\ \hline
+        $\bigcirc$ & $\bigcirc$ & notice\_id & bigint & $\bigcirc$ & お知らせID \\ \hline
+        $\bigcirc$ & $\bigcirc$ & user\_id & bigint & $\bigcirc$ & 閲覧したユーザーID \\ \hline
+        & & viewed\_at & timestamptz & $\bigcirc$ & 閲覧日時 \\ \hline
+    \end{tabularx}
+\end{table}
+
+notice\_idとuser\_idの組を複合主キーとする．
+同一ユーザーによる同一お知らせの重複集計を防止する．
+
+\endgroup
+
+% ========================================
+% データベースの制約
+% ========================================
+
+\subsubsection{データベースの制約}
+
+データベースに保存するデータの整合性を確保するため，
+以下の制約を設定する．
+
+\begin{itemize}
+    \item 主キーは一意とし，NULLを許容しない．
+
+    \item 外部キーには参照整合性制約を設定する．
+
+    \item usersのphone\_numberには一意制約を設定し，
+          同一電話番号での重複登録を防止する．
+
+    \item auth\_sessionsのtoken\_digestには一意制約を設定する．
+
+    \item tagsのtag\_nameおよび
+          app\_versionsのversion\_numberには
+          一意制約を設定する．
+
+    \item post\_stepsではpost\_idとstep\_numberの組を
+          一意とする．
+
+    \item coin\_walletsのcoin\_balance，
+          coin\_transactionsのbalance\_afterおよび
+          itemsのpriceは負の値を許容しない．
+
+    \item reportsではtarget\_post\_idまたは
+          target\_user\_idのいずれか一方のみを設定する．
+
+    \item report\_actionsではuser\_action\_idまたは
+          post\_action\_idのいずれか一方のみを設定する．
+
+    \item notificationsではnotice\_idとuser\_idの組を
+          一意とし，同一お知らせの重複通知を防止する．
+\end{itemize}
+
+% ========================================
+% データの更新・削除
+% ========================================
+
+\subsubsection{データの更新・削除}
+
+複数のテーブルを同時に更新する処理では
+トランザクションを使用する．
+処理中にエラーが発生した場合はロールバックを行い，
+データの整合性を保持する．
+
+ユーザーおよび投稿の削除には論理削除を使用する．
+これにより，関連する通報履歴および対応履歴を保持する．
+
+ユーザーのアカウント削除時は，
+会員状態をdeletedに変更し，
+ログインセッションを無効化する．
+また，対象ユーザーへの未対応通報を完了状態へ変更する．
+
+ポイント制度の廃止に伴い，
+投稿ポイント取引に関するテーブルは使用しない．
+ユニコイン残高およびユニコイン取引については，
+引き続き管理する．
