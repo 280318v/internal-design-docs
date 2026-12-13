@@ -1,0 +1,14 @@
+\subsection{ネットワーク設計}
+本システムのネットワーク構成は以下の図\ref{fig:ogayuzu-network}の通りである.
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.8\textheight,keepaspectratio]{chapters/images/ogayuzu/network.png}
+    \caption{「でんサポ」におけるネットワーク構成}
+    \label{fig:ogayuzu-network}
+\end{figure}
+
+本システムでは, フロントエンドとバックエンドとの通信を行う際, バックエンドの Django がフロントエンドからの要求を受け取り, その内容に応じて処理を振り分ける. 具体的には, 会員登録・投稿・検索・ユニコイン付与といった通常の処理では Django が DB 処理を行い, PostgreSQL と通信してデータの登録・取得・更新を行う. 一方, AIキャラクターやAIによる回答等のAI処理の場合は, Django が外部のAIサービス（クラウド上のLLM API等）へ処理をリクエストし, その結果を受け取ったうえで必要に応じて DB 通信を行う. このように, Django を中心としてDB処理とAI処理に振り分ける構成とする.
+
+本システムはすべての通信を HTTP リクエスト通信で行う. この際に発生する通信料だが, クラウド構築によって, サーバー間の通信料は発生しない. ただし, 各ユーザー端末がフロントエンドと通信をする際には, ユーザー視点で通信料がかかる.
+
+なお, クラウド事業者・ホスティング環境の具体的な構成については検討中であり, 今後確定する.
