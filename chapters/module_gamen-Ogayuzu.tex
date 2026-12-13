@@ -1,11 +1,11 @@
 \section{モジュール設計}
 
-以下に，Flutter を採用した本アプリケーションのモジュール設計を示す．図1〜3は，それぞれに対応するモジュール全てを示す．
+以下に，Flutter を採用した本アプリケーションのモジュール設計を示す．図\ref{fig:ogayuzu-module_page}〜図\ref{fig:ogayuzu-module_overlay}は，それぞれに対応するモジュール全てを示す．
 
 \begin{itemize}
-  \item 節4.1 page は，アプリケーションの画面をまとめたモジュールについて記述している．
-  \item 節4.2 component は，page で用いられるパーツをまとめたモジュールについて記述している．
-  \item 節4.3 overlay は，アプリケーション上で最前面に表示されるパーツをまとめたモジュールについて記述している．
+  \item 節\ref{ogayuzu-sec:page} page は，アプリケーションの画面をまとめたモジュールについて記述している．
+  \item 節\ref{omine-sec:component} component は，page で用いられるパーツをまとめたモジュールについて記述している．
+  \item 節\ref{aya-sec:overlay} overlay は，アプリケーション上で最前面に表示されるパーツをまとめたモジュールについて記述している．
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -19,7 +19,7 @@
     \hline
     \textbf{ログイン・認証系} & \\
     \hline
-    \texttt{lib/screens/login/begin.dart} & ゲスト、ログイン、新規登録の選択する初期画面 \\
+    \texttt{lib/screens/login/begin.dart} & ゲスト、ログイン、新規登録を選択する初期画面 \\
     \hline
     \texttt{lib/screens/login/purpose\_select.dart} & 利用目的選択画面 \\
     \hline
@@ -35,7 +35,7 @@
     \hline
     \texttt{lib/screens/home/home.dart} & ホーム画面。 \\
     \hline
-    \texttt{lib/screens/mypage/setting.dart} & 設定一覧画面。(この画面上で通知・UIの設定を行う） \\
+    \texttt{lib/screens/mypage/setting.dart} & 設定一覧画面。（この画面上で通知・UIの設定を行う） \\
     \hline
     \textbf{学習者（Learner）系} & \\
     \hline
@@ -55,8 +55,6 @@
     \hline
     \texttt{lib/screens/poster/post\_create.dart} & 投稿作成画面。基本スクロールで項目を埋める \\
     \hline
-     & 投稿確認、公開画面 \\
-    \hline
     \texttt{lib/screens/poster/my\_posts.dart} & 自分の投稿一覧画面。投稿状況や反応を確認・管理する。 \\
     \hline
     \texttt{lib/screens/poster/pmypage.dart} & 投稿者のマイページ画面。ありがとうの木を表示 \\
@@ -67,16 +65,17 @@
     \hline
     \texttt{lib/screens/admin/users.dart} & ユーザー管理画面。ユーザーの削除を行う。 \\
     \hline
-    \texttt{lib/screens/admin/post\_review.dart} & 不適切投稿の削除画面。通報受けた投稿の削除を行う。 \\
+    \texttt{lib/screens/admin/post\_review.dart} & 不適切投稿の削除画面。通報を受けた投稿の削除を行う。 \\
     \hline
     \texttt{lib/screens/admin/tieup.dart} & タイアップ投稿管理画面。企業名義の投稿の作成・掲載管理を行う。 \\
     \hline
     \texttt{lib/screens/admin/tieup\_form.dart} & タイアップ投稿の登録・編集の情報入力フォームを表示する。 \\
     \hline
-    \texttt{lib/screens/adminnotice\_edit\_screen.dart}\newline ルート：/admin/notices/new & お知らせ・イベントを作成・編集する\newline 画面。 \\
+    \texttt{lib/screens/admin/notice\_edit \_screen.dart}\newline ルート：/admin/notices/new & お知らせ・イベントを作成・編集する画面。 \\
     \hline
   \end{tabularx}
   \caption{page のモジュール構成まとめ}
+  \label{fig:ogayuzu-module_page}
 \end{figure}
 
 \begin{figure}[htbp]
@@ -94,13 +93,13 @@
     \hline
     \texttt{lib/widgets/learner/learner\_header.dart} & 学習者として利用する場合の下部ヘッダー（ホーム、検索、マイページ）\newline 下のアイコンのこと\newline 基本的に画面で使いまわすが、検索アイコンおして遷移したら表示しない\newline 学習者・投稿者ある \\
     \hline
-    \texttt{lib/widgets/poster/poster\_header.dart} & 投稿者として利用する場合の下部ヘッダー\newline （ホーム、投稿、検索マイページ） \\
+    \texttt{lib/widgets/poster/poster\_header.dart} & 投稿者として利用する場合の下部ヘッダー\newline （ホーム、投稿、検索、マイページ） \\
     \hline
     \sout{\texttt{lib/widgets/poster/post\_edit\_header.dart}} & \sout{投稿作成ヘッダー（戻るボタン、削除ボタン）。} \\
     \hline
     \texttt{lib/widgets/common/search\_bar.dart} & 検索キーワードの入力を受け付ける検索バー。投稿検索・管理者検索で共用。 \\
     \hline
-    \texttt{lib/widgets/common/status\_tabs.dart} & \sout{状態別の表示切り替えタブ（申請中・完了、審査状況など）を表示する。} \\
+    \texttt{lib/widgets/common/status\_tabs.dart} & \sout{状態別の表示切り替えタブ（申請中・完了、審査状況など）}\newline\sout{を表示する。} \\
     \hline
     \textbf{カード・リスト部品} & \\
     \hline
@@ -112,16 +111,17 @@
     \hline
     \texttt{lib/widgets/learner/unicoin\_balance.dart} & ユニコイン残高表示部品。現在の保有ユニコインを表示する。 \\
     \hline
-    \texttt{lib/widgets/learner/unicoin\_history\_card.dart} & \sout{ユニコイン履歴カード。ユニコインの獲得・使用履歴をリスト形式で表示する。} \\
+    \texttt{lib/widgets/learner/unicoin\_history\_card.dart} & \sout{ユニコイン履歴カード。ユニコインの獲得・使用履歴をリス}\newline\sout{ト形式で表示する。} \\
     \hline
     \texttt{lib/widgets/learner/character\_view.dart} & AIキャラクター表示部品。現在選択中のキャラクターと着用中の衣装を描画する。 \\
     \hline
-    \texttt{lib/widgets/learner/character\_item\_card.dart} & キャラクター／衣装カード。交換可能なキャラや衣装1件分（画像、名称、必要ユニコイン、所持状況）を表示する。 \\
+    \texttt{lib/widgets/learner/character\_item \_card.dart} & キャラクター／衣装カード。交換可能なキャラや衣装1件分（画像、名称、必要ユニコイン、所持状況）を表示する。 \\
     \hline
-    \texttt{lib/widgets/admin/review\_post\_card.dart} & \sout{投稿審査カード。審査対象の投稿を表示し、非表示・削除ボタンを持つ。} \\
+    \texttt{lib/widgets/admin/review\_post\_card.dart} & \sout{投稿審査カード。審査対象の投稿を表示し、非表示・削除}\newline\sout{ボタンを持つ。} \\
     \hline
   \end{tabularx}
   \caption{component のモジュール構成まとめ}
+  \label{fig:ogayuzu-module_component}
 \end{figure}
 
 \begin{figure}[htbp]
@@ -135,23 +135,23 @@
     \hline
     \textbf{利用者} & \\
     \hline
-    \texttt{lib/overlays/learner/character\_item\_overlay.dart} & キャラクターの変更、または着せ替え衣装の交換の確認を表示するオーバーレイ。「交換する」でユニコインを消費して反映する。 \\
+    \texttt{lib/overlays/learner/character\_item \_overlay.dart} & キャラクターの変更、または着せ替え衣装の交換の確認を表示するオーバーレイ。「交換する」でユニコインを消費して反映する。 \\
     \hline
-    \textbf{管理者} & \\
-    \hline
-     & \\
-    \hline
+    % \textbf{管理者} & \\
+    % \hline
+    %  & \\
+    % \hline
     \textbf{共通} & \\
     \hline
     \texttt{lib/overlays/common/confirm.dart} & 回答・登録・削除の前の確認ダイアログ。実行するボタンも配置。 \\
     \hline
-     & \\
-    \hline
   \end{tabularx}
   \caption{overlay のモジュール構成まとめ}
+  \label{fig:ogayuzu-module_overlay}
 \end{figure}
 
 \subsection{page}
+\label{ogayuzu-sec:page}
 \subsubsection{ログイン・認証系}
 % モジュール1
 \begin{figure}[H]
