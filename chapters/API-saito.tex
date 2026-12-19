@@ -56,6 +56,81 @@ BIGINT型のIDはJSONでは文字列として扱う．
 
 エラー発生時はcodeおよびmessageを返却する．
 
+\begin{quote}
+\noindent\texttt{\{}\\
+\hspace*{1em}\texttt{"code": "INSUFFICIENT\_COINS",}\\
+\hspace*{1em}\texttt{"message": "}ユニコイン残高が不足しています\texttt{"}\\
+\texttt{\}}
+\end{quote}
+
+\begin{table}[H]
+    \centering
+    \caption{異常時レスポンスの共通データ構造}
+    \label{tab:saito_api_error_response}
+    \small
+    \begin{tabularx}{\textwidth}{|l|l|X|}
+        \hline
+        パラメータ & 型 & 内容 \\ \hline
+        code & string & エラーコード \\ \hline
+        message & string & エラーメッセージ \\ \hline
+    \end{tabularx}
+\end{table}
+
+\begin{itemize}
+    \item 各APIの異常時レスポンス表は，
+    HTTPステータスコードと本文のcode，messageの対応を示す．
+    \item 認証必須のAPIでは，有効な認証トークンがない場合に401を返す．
+    Bearer認証で401を返す場合はWWW-Authenticateヘッダーを設定する．
+    認証済みでも権限が不足している場合は403を返す．
+    \item 認証任意のAPIはゲストでも利用できるが，
+    無効な認証トークンが送信された場合は401を返す．
+    \item SMS認証に失敗した場合は，未登録，認証コード不一致，
+    期限切れ，無効化等の理由を区別せず汎用メッセージを返す．
+    電話番号の重複はSMS認証に成功した後に確認する．
+    \item 一覧取得で対象が存在しない場合は200と空配列を返す．
+    既にリアクション済みの場合や，未登録のリアクションを
+    取り消す場合も現在の状態を200で返す．
+    \item 不正な形式のリクエストには400（INVALID\_REQUEST）を返す．
+    内部処理の予期しない異常には500（INTERNAL\_ERROR）を返す．
+    \item エラーレスポンスには内部例外，パスワード，
+    認証コードやトークン等の秘密情報を含めない．
+    \item 認証試行回数やSMS送信回数が上限を超えた場合は429を返す．
+    再試行可能時刻が確定している場合はRetry-Afterヘッダーを返す．
+\end{itemize}
+
+\subsubsection*{モジュール設計とAPI設計の型の対応}
+
+API内のJSONデータ型は，FlutterおよびDjangoのモジュール設計上の
+データ型に対応させる．
+APIのフィールド名はsnake\_caseを使用し，
+Flutter側の変数名に変換する．
+IDは既存の共通仕様に従いJSON上で文字列として扱う．
+
+\begin{table}[H]
+    \centering
+    \caption{APIとモジュール設計におけるデータ型の対応}
+    \label{tab:saito_api_type_mapping}
+    \small
+    \begin{tabularx}{\textwidth}{|l|X|X|}
+        \hline
+        APIの型 & Flutter（Dart）の型 & Django（Python）の型 \\ \hline
+        string & String & str \\ \hline
+        number（整数） & int & int \\ \hline
+        boolean & bool & bool \\ \hline
+        array & List（要素型を指定） & list（要素型を指定） \\ \hline
+        object & 独自データ型 & dictまたは独自データ型 \\ \hline
+        string? & String? & strまたはNone \\ \hline
+        string（日時） & DateTime & datetime（受信時に変換） \\ \hline
+        file & File & UploadedFile \\ \hline
+    \end{tabularx}
+\end{table}
+
+対応するクラス名および担当関数はモジュール設計と統一する．
+複数画面から呼び出す同一APIは共通化し，
+同一URLのGET，POST，PUT，DELETEは担当APIViewを統一する．
+モジュール設計で確定していないクラス名・ファイル配置は実装前に確認する．
+
+
 % ========================================
 % 認証・新規登録
 % ========================================
@@ -97,6 +172,35 @@ BIGINT型のIDはJSONでは文字列として扱う．
         message & string & SMS送信結果 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}sms/\allowbreak{}send}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{login.\allowbreak{}dart, register.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{login.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{SmsSendView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証不要 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PHONE\_\allowbreak{}NUMBER} & 電話番号が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PURPOSE} & 利用目的が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    429 & \texttt{RATE\_\allowbreak{}LIMITED} & 認証コードの送信制限に達しました \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+    502 & \texttt{SMS\_\allowbreak{}SEND\_\allowbreak{}FAILED} & SMSの送信に失敗しました \\ \hline
+    504 & \texttt{UPSTREAM\_\allowbreak{}TIMEOUT} & SMSサービスの応答がありません \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 認証コードの有効期限は5分，連続失敗回数の上限は5回，
 最短再送間隔は60秒を暫定値とする．
@@ -142,6 +246,32 @@ sms\_auth\_limitsで試行回数および送信回数を管理し，
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}login}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{login.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{login.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{LoginView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証不要 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}SMS\_\allowbreak{}AUTH} & 認証に失敗しました．入力内容を確認してください \\ \hline
+    429 & \texttt{RATE\_\allowbreak{}LIMITED} & 認証試行回数の上限に達しました \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 % ========================================
 % 新規ユーザー登録
 % ========================================
@@ -183,6 +313,33 @@ sms\_auth\_limitsで試行回数および送信回数を管理し，
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}register}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{register.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{register.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{RegisterView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証不要 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 登録情報が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}SMS\_\allowbreak{}AUTH} & 認証に失敗しました．入力内容を確認してください \\ \hline
+    409 & \texttt{ALREADY\_\allowbreak{}REGISTERED} & 認証済みの電話番号は既に登録されています \\ \hline
+    429 & \texttt{RATE\_\allowbreak{}LIMITED} & 認証試行回数の上限に達しました \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 自動生成したパスワードは利用者に通知および返却しない．
 認証コードの消費，利用者登録およびセッション発行は
 同一トランザクションで処理する．
@@ -217,6 +374,30 @@ sms\_auth\_limitsで試行回数および送信回数を管理し，
         message & string & ログアウト完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}auth/\allowbreak{}logout}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{logout.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{logout.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{LogoutView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 % ========================================
 % 投稿検索・閲覧・交流
@@ -267,6 +448,32 @@ sms\_auth\_limitsで試行回数および送信回数を管理し，
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}posts}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{search.\allowbreak{}dart, search\_\allowbreak{}bar.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}create.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostListCreateView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証任意 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}SEARCH\_\allowbreak{}CONDITION} & 検索条件が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & 認証情報が無効です．再ログインしてください \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+検索処理は検索担当モジュールと連携する．
+
+
 ゲストの場合も検索可能とし，is\_likedはfalseとする．
 該当する投稿がない場合は空配列を返却する．
 
@@ -313,6 +520,32 @@ sms\_auth\_limitsで試行回数および送信回数を管理し，
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}detail.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostDetailView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証任意 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & 認証情報が無効です．再ログインしてください \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 閲覧できる投稿が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+閲覧処理は投稿詳細担当モジュールと連携する．
+
+
 stepsの各要素はstep\_numberおよびinstructionとする．
 mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
 関連する操作手順が存在しない場合はstep\_numberをnullとする．
@@ -351,6 +584,33 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}/\allowbreak{}reaction}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{reaction\_\allowbreak{}button.\allowbreak{}dart, post\_\allowbreak{}detail.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{reaction\_\allowbreak{}button.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ReactionView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 同一利用者による同一投稿への重複付与は行わない．
 
 % ========================================
@@ -386,6 +646,32 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
         is\_liked & boolean & 付与状態（false） & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{DELETE /\allowbreak{}api/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}/\allowbreak{}reaction}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{reaction\_\allowbreak{}button.\allowbreak{}dart, post\_\allowbreak{}detail.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{reaction\_\allowbreak{}button.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ReactionView.\allowbreak{}delete()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 % ========================================
 % 投稿への質問送信
@@ -424,6 +710,36 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}/\allowbreak{}questions}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}detail.\allowbreak{}dart, question\_\allowbreak{}send\_\allowbreak{}confirm.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{question\_\allowbreak{}send\_\allowbreak{}confirm.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{QuestionView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}QUESTION} & 質問内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{QUESTION\_\allowbreak{}NOT\_\allowbreak{}ALLOWED} & この投稿には質問できません \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    409 & \texttt{REQUEST\_\allowbreak{}CONFLICT} & 再送内容が一致しません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 % ========================================
 % 投稿・ユーザー通報登録
 % ========================================
@@ -460,6 +776,36 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
         message & string & 通報受付メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}reports}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}detail.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{report.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ReportView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（一般会員） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REPORT} & 通報内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REPORT\_\allowbreak{}TARGET} & 通報対象の指定が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{TARGET\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 通報対象が見つかりません \\ \hline
+    409 & \texttt{REQUEST\_\allowbreak{}CONFLICT} & 再送内容が一致しません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 通報対象の投稿IDおよびユーザーIDは，
 いずれか一方のみを指定する．
@@ -503,6 +849,30 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me/\allowbreak{}settings}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{setting.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{setting.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{SettingView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 未設定の場合はnormalおよびtrueを初期値とする案を採用する．
 
 % ========================================
@@ -540,6 +910,32 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
         message & string & 更新完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{PUT /\allowbreak{}api/\allowbreak{}me/\allowbreak{}settings}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{setting.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{setting.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{SettingView.\allowbreak{}put()} \\ \hline
+    認証・権限 & 認証必須 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}SETTINGS} & 設定内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 % ========================================
 % キャラクター交流・育成
@@ -587,6 +983,32 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}items}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{character.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{character.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ItemListView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}ITEM\_\allowbreak{}TYPE} & アイテムの種類が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 % ========================================
 % 所持アイテム・使用状態取得
 % ========================================
@@ -621,6 +1043,31 @@ mediaの各要素はmedia\_type，urlおよびstep\_numberとする．
         background\_id & string? & 使用中背景ID & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me/\allowbreak{}items}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{character.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{character.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{OwnedItemView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 itemsの各要素はitem\_id，item\_type，name，
 image\_urlおよびcharacter\_idとする．
@@ -662,6 +1109,31 @@ image\_urlおよびcharacter\_idとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me/\allowbreak{}character}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{character.\allowbreak{}dart, character\_\allowbreak{}view.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{character.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{CharacterView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 使用していない衣装および背景にはnullを返却する．
 
 % ========================================
@@ -694,6 +1166,31 @@ image\_urlおよびcharacter\_idとする．
         coin\_balance & number & ユニコイン残高 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me/\allowbreak{}coins}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{character.\allowbreak{}dart, lmypage.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{lmypage.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{CoinBalanceView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 % ========================================
 % アイテム交換
@@ -732,6 +1229,37 @@ image\_urlおよびcharacter\_idとする．
         message & string & 交換完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}me/\allowbreak{}items/\allowbreak{}exchange}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{character.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{character.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ItemExchangeView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 交換情報が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{ITEM\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象アイテムが見つかりません \\ \hline
+    409 & \texttt{ITEM\_\allowbreak{}UNAVAILABLE} & 現在このアイテムは交換できません \\ \hline
+    409 & \texttt{INSUFFICIENT\_\allowbreak{}COINS} & ユニコイン残高が不足しています \\ \hline
+    409 & \texttt{ALREADY\_\allowbreak{}OWNED} & 既に所持しているアイテムです \\ \hline
+    409 & \texttt{REQUEST\_\allowbreak{}CONFLICT} & 再送内容が一致しません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 残高の更新，取引履歴の登録およびアイテムの付与は
 同一トランザクションで処理する．
@@ -774,6 +1302,35 @@ image\_urlおよびcharacter\_idとする．
         message & string & 更新完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{PUT /\allowbreak{}api/\allowbreak{}me/\allowbreak{}character}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{character.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{character.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{CharacterView.\allowbreak{}put()} \\ \hline
+    認証・権限 & 認証必須（学習者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}EQUIPMENT} & アイテムの組み合わせが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{ITEM\_\allowbreak{}NOT\_\allowbreak{}OWNED} & 所持していないアイテムです \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{ITEM\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象アイテムが見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 % ========================================
 % マイページ共通
@@ -819,6 +1376,30 @@ image\_urlおよびcharacter\_idとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{lmypage.\allowbreak{}dart, pmypage.\allowbreak{}dart, dashboard.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{lmypage.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{CurrentUserView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 % ========================================
 % 投稿作成・投稿管理
 % ========================================
@@ -859,6 +1440,30 @@ image\_urlおよびcharacter\_idとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}categories}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{search.\allowbreak{}dart, post\_\allowbreak{}create.\allowbreak{}dart, my\_\allowbreak{}posts.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}create.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{CategoryListView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証任意 \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & 認証情報が無効です．再ログインしてください \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 投稿作成中はAIによる投稿文生成の前後に関係なく，
 いつでもカテゴリの選択および変更を可能とする．
 
@@ -896,6 +1501,35 @@ image\_urlおよびcharacter\_idとする．
         steps & array & 生成操作手順 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}posts/\allowbreak{}ai-draft}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}create.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}create.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{AIDraftView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}MEMO} & 投稿生成用メモが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+    502 & \texttt{AI\_\allowbreak{}GENERATION\_\allowbreak{}FAILED} & AIによる投稿生成に失敗しました \\ \hline
+    504 & \texttt{UPSTREAM\_\allowbreak{}TIMEOUT} & AIサービスの応答がありません \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 本APIでは投稿の登録は行わない．
 生成された操作手順はstep\_numberおよびinstructionを含む．
@@ -944,6 +1578,37 @@ image\_urlおよびcharacter\_idとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}posts}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}create.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}create.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostListCreateView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}POST} & 投稿内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}CATEGORY} & カテゴリが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}FILE} & 添付ファイルの形式またはサイズが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{POST\_\allowbreak{}RESTRICTED} & 投稿が制限されています \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    409 & \texttt{REQUEST\_\allowbreak{}CONFLICT} & 再送内容が一致しません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 投稿者による公開・非公開の選択および公開確認は行わない．
 入力内容に不備がない場合はstatusをpublishedとして登録する．
 添付ファイルの送信にはmultipart/form-dataを使用し，
@@ -984,6 +1649,32 @@ media内のfile\_indexによりファイルを対応付ける．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me/\allowbreak{}posts}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{MyPostListView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PAGE} & ページ番号が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 postsの各要素はpost\_id，title，category\_id，
 status，created\_at，updated\_atおよびheart\_countとする．
 
@@ -1019,6 +1710,34 @@ status，created\_at，updated\_atおよびheart\_countとする．
         post & object & 編集対象の投稿詳細 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{MyPostDetailView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{POST\_\allowbreak{}ACCESS\_\allowbreak{}DENIED} & この投稿を編集する権限がありません \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+投稿の所有者であることを確認する．
+
 
 postにはpost\_id，title，category\_id，description，
 status，steps，mediaおよびtag\_idsを含める．
@@ -1060,6 +1779,38 @@ status，steps，mediaおよびtag\_idsを含める．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{PUT /\allowbreak{}api/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostDetailView.\allowbreak{}put()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}POST} & 更新内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}CATEGORY} & カテゴリが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{POST\_\allowbreak{}RESTRICTED} & 投稿が制限されています \\ \hline
+    403 & \texttt{POST\_\allowbreak{}ACCESS\_\allowbreak{}DENIED} & この投稿を編集する権限がありません \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+投稿の所有者であることを確認する．
+
+
 本APIでは操作手順および画像の変更は行わない．
 
 % ========================================
@@ -1095,6 +1846,34 @@ status，steps，mediaおよびtag\_idsを含める．
         message & string & 削除完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{DELETE /\allowbreak{}api/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{my\_\allowbreak{}posts.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostDetailView.\allowbreak{}delete()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{POST\_\allowbreak{}ACCESS\_\allowbreak{}DENIED} & この投稿を削除する権限がありません \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+投稿の所有者であることを確認する．
+
 
 投稿の削除は論理削除とし，関連する操作手順および通報履歴を保持する．
 
@@ -1142,6 +1921,31 @@ status，steps，mediaおよびtag\_idsを含める．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}me/\allowbreak{}achievements}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{pmypage.\allowbreak{}dart, thanks\_\allowbreak{}tree\_\allowbreak{}view.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{pmypage.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{AchievementView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 ありがとうの木の成長段階は画面側で判定する．
 毎月1日0時（日本時間）に成長用ハート数の集計期間を切り替える．
 累積ハート数および過去のリアクション履歴は保持する．
@@ -1179,6 +1983,32 @@ status，steps，mediaおよびtag\_idsを含める．
         total & number & 該当投稿者数 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}posters/\allowbreak{}ranking}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{pmypage.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{pmypage.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PosterRankingView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（投稿者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PAGE} & ページ番号が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 rankingの各要素はuser\_id，display\_name，
 heart\_count，rankおよびpositionとする．
@@ -1229,6 +2059,31 @@ heart\_count，rankおよびpositionとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}dashboard}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{dashboard.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{dashboard.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{DashboardView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 月間アクティブユーザー数はuser\_activity\_dailyを参照し，
 同一利用者を重複して集計しない．
 
@@ -1273,6 +2128,32 @@ heart\_count，rankおよびpositionとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}users}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{users.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{users.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ReportedUserListView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PAGE} & ページ番号が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 usersの各要素はuser\_id，display\_name，member\_type，
 account\_status，report\_count，pending\_countおよび
 latest\_report\_atとする．
@@ -1316,6 +2197,32 @@ latest\_report\_atとする．
         reports & array & 通報履歴 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}users/\allowbreak{}\{user\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{users.\allowbreak{}dart, post\_\allowbreak{}review.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{users.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{UserDetailView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{USER\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象ユーザーが見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 userには一覧項目に加えてfull\_name，phone\_number，
 post\_count，role，birth\_dateおよびcreated\_atを含める．
@@ -1363,6 +2270,39 @@ post\_count，role，birth\_dateおよびcreated\_atを含める．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}users/\allowbreak{}\{user\_\allowbreak{}id\}/\allowbreak{}actions}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{users.\allowbreak{}dart, post\_\allowbreak{}review.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{users.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{UserActionView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（対応権限を持つ管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}ACTION} & 対応内容または理由が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REPORT\_\allowbreak{}TARGET} & 通報対象とユーザーが一致しません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{ACTION\_\allowbreak{}NOT\_\allowbreak{}ALLOWED} & 対象ユーザーへの操作は許可されていません \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{USER\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象ユーザーが見つかりません \\ \hline
+    404 & \texttt{REPORT\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の通報が見つかりません \\ \hline
+    409 & \texttt{USER\_\allowbreak{}ALREADY\_\allowbreak{}DELETED} & 対象ユーザーは削除済みです \\ \hline
+    409 & \texttt{REPORT\_\allowbreak{}ALREADY\_\allowbreak{}HANDLED} & 対象の通報は対応済みです \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 削除対象は通報されたユーザーとし，論理削除を行う．
 対応履歴および通報履歴は保持する．
 report\_actionsのuser\_action\_idに対応履歴IDを登録し，
@@ -1409,6 +2349,32 @@ post\_action\_idはnullとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}post-reviews}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostReviewListView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REVIEW\_\allowbreak{}CONDITION} & 確認条件が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 postsの各要素はpost\_id，title，author\_id，created\_at，
 ai\_level，ai\_reason，review\_statusおよびreport\_countとする．
 
@@ -1448,6 +2414,32 @@ ai\_level，ai\_reason，review\_statusおよびreport\_countとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{AdminPostDetailView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 % ========================================
 % 通報対象一覧取得
 % ========================================
@@ -1485,6 +2477,32 @@ ai\_level，ai\_reason，review\_statusおよびreport\_countとする．
         user\_total & number & 通報対象ユーザー数 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}reports}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ReportListView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PAGE} & ページ番号が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 reported\_postsの各要素はpost\_id，title，author\_id，
 author\_name，report\_count，pending\_count，
@@ -1532,6 +2550,32 @@ latest\_report\_atとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}reports/\allowbreak{}\{report\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{ReportDetailView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{REPORT\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の通報が見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 reportにはreport\_id，reporter\_id，target\_post\_id，
 target\_user\_id，reason，status，created\_atおよび
 handled\_byを含める．
@@ -1575,6 +2619,38 @@ handled\_byを含める．
         message & string & 対応完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}posts/\allowbreak{}\{post\_\allowbreak{}id\}/\allowbreak{}actions}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{post\_\allowbreak{}review.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostActionView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（対応権限を持つ管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}ACTION} & 対応内容または理由が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REPORT\_\allowbreak{}TARGET} & 通報対象と投稿が一致しません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の投稿が見つかりません \\ \hline
+    404 & \texttt{REPORT\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象の通報が見つかりません \\ \hline
+    409 & \texttt{POST\_\allowbreak{}ALREADY\_\allowbreak{}DELETED} & 対象の投稿は削除済みです \\ \hline
+    409 & \texttt{REPORT\_\allowbreak{}ALREADY\_\allowbreak{}HANDLED} & 対象の通報は対応済みです \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 非公開時は投稿状態をhidden，削除時はdeletedとする．
 report\_actionsのpost\_action\_idに対応履歴IDを登録し，
@@ -1621,6 +2697,32 @@ user\_action\_idはnullとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}tieups}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{tieup.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{tieup.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{TieupListCreateView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PAGE} & ページ番号が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 tieupsの各要素はtieup\_id，company\_name，content，
 link\_url，starts\_at，ends\_at，placement，post\_id，
 certifiedおよびstatusとする．
@@ -1658,6 +2760,33 @@ certifiedおよびstatusとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}tieups/\allowbreak{}\{tieup\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{tieup\_\allowbreak{}form.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{tieup.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{TieupDetailView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{TIEUP\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象タイアップが見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+詳細取得処理はtieup\_form.pyのTieupFormServiceに委譲する．
+
+
 % ========================================
 % 掲載先投稿候補取得
 % ========================================
@@ -1691,6 +2820,32 @@ certifiedおよびstatusとする．
         total & number & 該当件数 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}tieups/\allowbreak{}post-candidates}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{tieup\_\allowbreak{}form.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{tieup\_\allowbreak{}form.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{PostCandidateView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}SEARCH\_\allowbreak{}CONDITION} & 検索条件が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 postsの各要素はpost\_id，titleおよびauthor\_idとする．
 
@@ -1736,6 +2891,39 @@ postsの各要素はpost\_id，titleおよびauthor\_idとする．
         message & string & 登録完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}tieups}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{tieup\_\allowbreak{}form.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{tieup.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{TieupListCreateView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}TIEUP} & タイアップ情報が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PERIOD} & 掲載期間が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}URL} & リンク先URLが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PLACEMENT} & 掲載方法と掲載先の組み合わせが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 掲載先の投稿が見つかりません \\ \hline
+    404 & \texttt{USER\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 認定対象ユーザーが見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+登録処理はtieup\_form.pyのTieupFormServiceに委譲する．
+
 
 既存投稿に掲載する場合はpost\_idを必須とし，
 専用ページに掲載する場合はnullとする．
@@ -1783,6 +2971,40 @@ postsの各要素はpost\_id，titleおよびauthor\_idとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{PUT /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}tieups/\allowbreak{}\{tieup\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{tieup\_\allowbreak{}form.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{tieup.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{TieupDetailView.\allowbreak{}put()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}TIEUP} & 更新内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PERIOD} & 掲載期間が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}URL} & リンク先URLが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PLACEMENT} & 掲載方法と掲載先の組み合わせが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{TIEUP\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象タイアップが見つかりません \\ \hline
+    404 & \texttt{POST\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 掲載先の投稿が見つかりません \\ \hline
+    404 & \texttt{USER\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 認定対象ユーザーが見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+更新処理はtieup\_form.pyのTieupFormServiceに委譲する．
+
+
 % ========================================
 % タイアップ削除
 % ========================================
@@ -1816,6 +3038,32 @@ postsの各要素はpost\_id，titleおよびauthor\_idとする．
         message & string & 削除完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{DELETE /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}tieups/\allowbreak{}\{tieup\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{tieup.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{tieup.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{TieupDetailView.\allowbreak{}delete()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{TIEUP\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象タイアップが見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 タイアップ削除時に関連する投稿自体の削除は行わない．
 他の有効な契約に基づく認定状態は保持する．
@@ -1861,6 +3109,32 @@ postsの各要素はpost\_id，titleおよびauthor\_idとする．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}notices}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{NoticeListCreateView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PAGE} & ページ番号が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 noticesの各要素はnotice\_id，notice\_type，title，
 audience，starts\_at，ends\_at，statusおよびview\_countとする．
 
@@ -1895,6 +3169,32 @@ audience，starts\_at，ends\_at，statusおよびview\_countとする．
         notice & object & お知らせ詳細情報 & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{GET /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}notices/\allowbreak{}\{notice\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{NoticeDetailView.\allowbreak{}get()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{NOTICE\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象のお知らせが見つかりません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 noticeには一覧項目に加えてmessage，
 image\_urlおよびpublish\_statusを含める．
@@ -1944,6 +3244,36 @@ image\_urlおよびpublish\_statusを含める．
     \end{tabularx}
 \end{table}
 
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{POST /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}notices}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{NoticeListCreateView.\allowbreak{}post()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}NOTICE} & お知らせの内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PERIOD} & 掲載期間が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}FILE} & 画像の形式またはサイズが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    409 & \texttt{REQUEST\_\allowbreak{}CONFLICT} & 再送内容が一致しません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
+
 下書きの場合は配信しない．
 公開開始日時が未来の場合は予約状態とする．
 同一のお知らせに対する重複通知は行わない．
@@ -1992,6 +3322,37 @@ image\_urlおよびpublish\_statusを含める．
         message & string & 更新完了メッセージ & -- \\ \hline
     \end{tabularx}
 \end{table}
+
+% レビュー対応：モジュールの対応関係と異常時レスポンス
+\par\medskip\noindent
+\begin{minipage}{\linewidth}
+\small
+\textbf{対応モジュール・担当関数}\quad \texttt{PUT /\allowbreak{}api/\allowbreak{}admin/\allowbreak{}notices/\allowbreak{}\{notice\_\allowbreak{}id\}}\par
+\begin{tabularx}{\linewidth}{|p{0.23\linewidth}|X|}
+    \hline
+    フロントエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}dart} \\ \hline
+    バックエンド & \texttt{adminnotice\_\allowbreak{}edit\_\allowbreak{}screen.\allowbreak{}py} \\ \hline
+    担当関数 & \texttt{NoticeDetailView.\allowbreak{}put()} \\ \hline
+    認証・権限 & 認証必須（管理者） \\ \hline
+\end{tabularx}
+\par\smallskip
+\textbf{異常時レスポンス}\par
+\begin{tabularx}{\linewidth}{|l|>{\raggedright\arraybackslash}p{0.36\linewidth}|X|}
+    \hline
+    HTTP & code & message \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}NOTICE} & 更新内容が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}PERIOD} & 掲載期間が正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}FILE} & 画像の形式またはサイズが正しくありません \\ \hline
+    400 & \texttt{INVALID\_\allowbreak{}REQUEST} & 入力内容が正しくありません \\ \hline
+    401 & \texttt{UNAUTHORIZED} & ログインが必要です \\ \hline
+    403 & \texttt{FORBIDDEN} & 操作権限がありません \\ \hline
+    404 & \texttt{NOTICE\_\allowbreak{}NOT\_\allowbreak{}FOUND} & 対象のお知らせが見つかりません \\ \hline
+    409 & \texttt{REQUEST\_\allowbreak{}CONFLICT} & 再送内容が一致しません \\ \hline
+    500 & \texttt{INTERNAL\_\allowbreak{}ERROR} & サーバーでエラーが発生しました \\ \hline
+\end{tabularx}
+\end{minipage}
+\par\medskip
+
 
 添付画像が指定されない場合は既存画像を保持する．
 
@@ -2044,4 +3405,17 @@ image\_urlおよびpublish\_statusを含める．
 実装前に確定する．
 テーブル名およびカラム名は最終的なデータベース設計と統一する．
 
+
+\par\medskip
+\noindent\textbf{実装前の確認事項：モジュールとAPIの対応}\par
+begin.pyのBeginViewはアプリ起動時のログイン状態を返す設計であるが，
+現行の47件のAPIに対応するエンドポイントがない．
+初期情報取得のAPIを追加するか，既存APIを利用するかは
+担当者間で確認する．新規APIのURLおよびフィールド名は確定後に追記する．
+認証・検索・交流・設定のバックエンド名および担当関数名については，
+各担当者のモジュール設計と照合して確定する．
+
 \endgroup
+
+
+
