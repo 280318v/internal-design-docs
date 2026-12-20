@@ -1,6 +1,6 @@
 \section{モジュール設計}
 
-以下に，Flutter を採用した本アプリケーションのモジュール設計を示す．図\ref{fig:ogayuzu-module_page}〜図\ref{fig:ogayuzu-module_overlay}は，それぞれに対応するモジュール全てを示す．
+以下に，Flutter を採用した本アプリケーションのモジュール設計を示す．図\ref{fig:ogayuzu-module_page}〜図\ref{fig:ogayuzu-module_overlay}はフロントエンド（Dart）の，図\ref{fig:ogayuzu-bmodule-01}および図\ref{fig:modulebackend-end}はバックエンド（Python）のモジュール全てを示す．
 
 \begin{itemize}
   \item 節\ref{ogayuzu-sec:page} page は，アプリケーションの画面をまとめたモジュールについて記述している．
@@ -149,6 +149,100 @@
   \caption{overlay のモジュール構成まとめ}
   \label{fig:ogayuzu-module_overlay}
 \end{figure}
+
+% ========================================
+% バックエンド（Python）のモジュール一覧
+% 1ページに入らないので2つに分ける
+% ========================================
+
+\begin{figure}[htbp]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{|p{0.46\textwidth}|X|}
+    \hline
+    \multicolumn{2}{|c|}{\rule{0pt}{3.2ex}\textbf{バックエンド モジュール一覧（1）}\rule[-1.4ex]{0pt}{0pt}} \\
+    \hline
+    \multicolumn{1}{|c|}{\textbf{モジュール名（ファイルパス）}} & \multicolumn{1}{c|}{\textbf{概要}} \\
+    \hline
+    \multicolumn{2}{|l|}{\textbf{ログイン・認証系}} \\
+    \hline
+    \texttt{lib/screens/login/begin.py} & アプリ起動時に必要な初期情報（ログイン状態等）を返す．認証前でも呼び出せる． \\
+    \hline
+    \texttt{lib/screens/login/purpose\_select.py} & 利用目的選択画面で必要となる情報を返す． \\
+    \hline
+    \texttt{lib/screens/login/login.py} & メールアドレスとパスワードを受け取り，認証を行いセッションを発行する． \\
+    \hline
+    \texttt{lib/screens/login/register.py} & アカウント名とメールアドレスを受け取りユーザーを登録し，パスワードを発行してメール送信する． \\
+    \hline
+    \texttt{lib/screens/login/logout.py} & 利用者のセッションを破棄する． \\
+    \hline
+    \multicolumn{2}{|l|}{\textbf{共通・ホーム系}} \\
+    \hline
+    \texttt{lib/screens/home/home.py} & ホーム画面に表示する情報を利用者区分に応じて返す． \\
+    \hline
+    \texttt{lib/screens/mypage/setting.py} & 利用者の設定を取得・更新する． \\
+    \hline
+    \multicolumn{2}{|l|}{\textbf{学習者（Learner）系}} \\
+    \hline
+    \texttt{lib/screens/learner/search.py} & 検索条件を受け取り，該当する投稿一覧を返す． \\
+    \hline
+    \texttt{lib/screens/learner/search\_sort.py} & 検索の並べ替えの候補を返す． \\
+    \hline
+    \texttt{lib/screens/learner/post\_detail.py} & 投稿IDを受け取り，該当する投稿の詳細を返す． \\
+    \hline
+    \texttt{lib/screens/learner/minigame.py} & ミニゲームの結果を受け取り，ユニコインを付与して残高を更新する． \\
+    \hline
+    \texttt{lib/screens/learner/character.py} & キャラクター・衣装・背景の取得，アイテム交換，使用状態の変更を行う． \\
+    \hline
+    \texttt{lib/screens/learner/lmypage.py} & ログイン中のユーザー情報とユニコイン残高を取得する． \\
+    \hline
+  \end{tabularx}
+  \caption{バックエンドのモジュール構成まとめ（ログイン・認証系〜学習者系）}
+  \label{fig:module_backend_1}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \small
+  \begin{tabularx}{\textwidth}{|p{0.46\textwidth}|X|}
+    \hline
+    \multicolumn{2}{|c|}{\rule{0pt}{3.2ex}\textbf{バックエンド モジュール一覧（2）}\rule[-1.4ex]{0pt}{0pt}} \\
+    \hline
+    \multicolumn{1}{|c|}{\textbf{モジュール名（ファイルパス）}} & \multicolumn{1}{c|}{\textbf{概要}} \\
+    \hline
+    \multicolumn{2}{|l|}{\textbf{投稿者（Poster）系}} \\
+    \hline
+    \texttt{lib/screens/poster/post\_create.py} & カテゴリ一覧の取得，AIによる投稿文の生成，投稿の新規登録を行う． \\
+    \hline
+    \texttt{lib/screens/poster/my\_posts.py} & ログイン中の投稿者自身の投稿一覧取得，詳細取得，編集，削除を行う． \\
+    \hline
+    \texttt{lib/screens/poster/pmypage.py} & 投稿者の実績，♥数，ランク，ランキングを取得する． \\
+    \hline
+    \multicolumn{2}{|l|}{\textbf{管理者（Admin）系}} \\
+    \hline
+    \texttt{lib/screens/admin/tieup.py} & タイアップ投稿の一覧取得と削除を行う．管理者だけが利用できる． \\
+    \hline
+    \texttt{lib/screens/admin/tieup\_form.py} & タイアップ投稿の詳細取得，掲載先の投稿候補の取得，新規登録，更新を行う．管理者だけが利用できる． \\
+    \hline
+    \texttt{lib/screens/admin/adminnotice\_edit\_screen.py} & お知らせ・イベントの詳細取得，新規登録，更新を行う．管理者だけが利用できる． \\
+    \hline
+    \multicolumn{2}{|l|}{\textbf{component}} \\
+    \hline
+    \texttt{lib/widgets/common/search\_bar.py} & 検索キーワードやカテゴリに合う公開中の投稿を検索し，投稿一覧を返す． \\
+    \hline
+    \texttt{lib/widgets/learner/reaction\_button.py} & 投稿に対するリアクション（♥）の付与・取り消しを行う． \\
+    \hline
+    \multicolumn{2}{|l|}{\textbf{overlay}} \\
+    \hline
+    \texttt{lib/overlays/learner/exchange\_view.py} & アイテム交換およびキャラクター，衣装，背景変更のAPIリクエストを受け付ける． \\
+    \hline
+    \texttt{lib/overlays/learner/exchange\_services.py} & アイテム交換に伴うユニコインの消費やアイテムの付与，およびキャラクター・衣装・背景の使用状態を更新する． \\
+    \hline
+  \end{tabularx}
+  \caption{バックエンドのモジュール構成まとめ（投稿者系〜overlay）}
+  \label{fig:module_backend_2}
+\end{figure}
+
 
 \subsection{page}
 \label{ogayuzu-sec:page}
