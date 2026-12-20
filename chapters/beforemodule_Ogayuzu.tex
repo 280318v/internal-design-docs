@@ -6,15 +6,14 @@
 
 \subsection{動作環境}
 
-フロントエンド：Flutter（Dart）, バックエンド：Django（Python）, DB：PostgreSQL を用いる. フロントエンドはブラウザ上で動作するアプリケーションとして提供する. クラウドサーバーの構成については, クラウド事業者・ホスティング環境を含め検討中であり, 今後確定する.
-
+フロントエンド：Flutter（Dart）, バックエンド：Django（Python）, DB：PostgreSQL を用いる. フロントエンドはブラウザ上で動作するアプリケーションとして提供する. 各構成要素はクラウド上に配置し, 学習用途のため無料利用枠を備えたクラウドサービスを採用することで運用コストを抑える. 具体的には, フロントエンドの静的ホスティングに Cloudflare Pages, バックエンドのアプリケーションサーバに Render, データベースに Supabase（PostgreSQL）を用い, AI処理には外部の LLMクラウドAPI を利用する
 \subsection{開発環境}
 
 各自の VSCode 環境を用いて開発する. GitHub を使用しコードを管理する. チームは 5 人で構成し, モジュール単位で担当を割り当てて作業を行う. 各メンバーは担当ごとにブランチを切り, ブランチ内で実装を進める. 実装したコードは GitHub のプルリクエストを通じて他のメンバーが相互にレビューし, 品質を確保する. また, 仕様の確認や実装の相談が必要な場合は, VSCode の Live Share を用いて画面を共有しながら同期的に作業を行う. 同期的な作業は週 2 回をベースに 2〜3 時間ほど稼働し, 各自の実装作業は常時行う.
 
 \section{コーディング規約}
 
-本項では, 「でんサポ」の開発における株式会社 UniCo のコーディング規約を定める.
+本項では, 「でんサポ」の開発における株式会社 UniCo のコーディング規約を定める. 本規約は, 開発者が異なっても一貫した品質・形式のコードを作成できることを目的とし, 命名・インデント・コメント・構成に関する具体的なルールを定める.
 
 \subsection{全体規約}
 
@@ -22,12 +21,15 @@
 
 \begin{itemize}
   \item コメントは日本語で記述する.
-  \item コメント: コードを書く際には, 「\texttt{// Start:画面を出力（担当者名）}」とコードの内容についての説明を書き, コード本文を書き終わったら「\texttt{// End}」で終えるようにする.
-  \item インデントは半角スペースを用いて行い, 言語ごとに定められた幅に従う.
-  \item 1 行は原則として適切な長さに収め, 長くなる場合は適宜改行する.
-  \item 命名の基本方針: コードは大文字小文字を区別し, 言語ごとの慣習に従って一貫性を保つ.
-  \item 関心の分離: 画面（UI）, 画面で用いる部品, 通信・処理のロジックを適切に分離し, 相互の干渉を最小限に抑える.
-  \item 1 つのクラス・関数は 1 つの役割を担うように設計し, 処理が複雑になる場合は分割する.
+  \item 関数・メソッドの冒頭には, 「\texttt{//（＃） Start:〔処理の概要〕（担当者名）}」の形式でコメントを記述し, 処理の終わりに「\texttt{// End}」を記述する.
+  \item インデントは半角スペースで行い, タブ文字は使用しない. 幅は言語別規約で定める（Dart は 2 文字, Python は 4 文字）.
+  \item 1 行は 100 文字以内を原則とし, 超える場合は演算子やカンマの区切りで改行する.
+  \item 識別子（クラス名・変数名・関数名等）は英単語で命名し, ローマ字表記・省略形の多用を避ける. 1 文字の変数名はループ変数等に限る.
+  \item 真偽値を表す変数・関数は, \texttt{is}・\texttt{has}・\texttt{can} 等で始める（例：\texttt{isLoggedIn}, \texttt{hasError}）.
+  \item 1 つのクラスは 1 つの責務, 1 つの関数は 1 つの処理を担うように設計する. 1 つの関数が概ね 50 行を超える場合は分割を検討する.
+  \item 画面（UI）, 画面で用いる部品, 通信・処理のロジックはファイルを分けて実装し, 相互の直接参照を最小限に抑える.
+  \item マジックナンバー（意味を持つ数値の直接記述）は避け, 定数として名前を付けて定義する.
+  \item バージョン管理には Git を用い, コミットメッセージは日本語で「何を変更したか」が分かるように記述する.
 \end{itemize}
 
 \subsection{言語別コーディング規約}
@@ -35,11 +37,41 @@
 \subsubsection{Dart（Flutter）}
 
 \begin{itemize}
-  \item コーディングスタイルは, Dart の公式ガイドラインである Effective Dart に従う.
-  \item コードの整形には \texttt{dart format} を使用し, フォーマットを統一する.
+  \item コーディングスタイルは, Dart 公式ガイドライン Effective Dart に従う.
+  \item コードの整形には \texttt{dart format} を使用し, コミット前に必ず実行してフォーマットを統一する.
   \item インデントは半角スペース 2 つを使用する.
-  \item 命名規則は, クラス名・列挙型は UpperCamelCase, 変数名・関数名・メソッド名は lowerCamelCase, 定数は lowerCamelCase を用いる. ファイル名は小文字のスネークケース（例: \texttt{post\_detail.dart}）とする.
-  \item ウィジェット（画面・部品）は役割ごとに分割し, 1 つのウィジェットが過度に大きくならないようにする.
-  \item 静的解析には \texttt{analysis\_options.yaml} を用い, \texttt{dart analyze} による警告を解消してからコミットする.
-  \item 使用しないインポートや変数は残さない.
+  \item 命名規則は下表のとおりとする.
+  \begin{itemize}
+    \item クラス名・列挙型（enum）・型名：UpperCamelCase（例：\texttt{LoginPage}, \texttt{UserType}）
+    \item 変数名・関数名・メソッド名・名前付き引数：lowerCamelCase（例：\texttt{userId}, \texttt{fetchPostList}）
+    \item 定数：lowerCamelCase に統一する（例：\texttt{defaultPageSize}）
+    \item ファイル名・ディレクトリ名：小文字のスネークケース（例：\texttt{post\_detail.dart}）
+    \item プライベートな識別子は先頭にアンダースコアを付ける（例：\texttt{\_buildHeader}）
+  \end{itemize}
+  \item ファイル名とそのファイルの主要なクラス名を対応させる（例：\texttt{post\_detail.dart} に \texttt{PostDetailPage}）.
+  \item ウィジェットは役割ごとに分割し, 1 つの \texttt{build} メソッド内が過度に大きくならないよう, 部品を別ウィジェットまたはメソッドに切り出す.
+  \item 非同期処理には \texttt{async} / \texttt{await} を用い, \texttt{Future} の結果は適切に待ち受ける.
+  \item \texttt{import} は, dart 標準ライブラリ, 外部パッケージ, プロジェクト内ファイルの順に記述し, 各グループの間は空行で区切る.
+  \item 静的解析には \texttt{analysis\_options.yaml} を用い, \texttt{dart analyze} で警告が出ない状態にしてからコミットする.
+  \item 使用しない \texttt{import}・変数・関数は残さない.
+\end{itemize}
+
+\subsubsection{Python（Django）}
+
+\begin{itemize}
+  \item コーディングスタイルは, Python 標準の規約 PEP 8 に従う.
+  \item インデントは半角スペース 4 つを使用し, タブ文字は使用しない.
+  \item 1 行は 100 文字以内を原則とし, 超える場合は括弧を用いて改行する.
+  \item 命名規則は下表のとおりとする.
+  \begin{itemize}
+    \item クラス名：UpperCamelCase（例：\texttt{LoginView}, \texttt{PostDetailView}）
+    \item 変数名・関数名・メソッド名：小文字のスネークケース（例：\texttt{user\_id}, \texttt{get\_post\_list}）
+    \item 定数：大文字のスネークケース（例：\texttt{MAX\_UPLOAD\_SIZE}）
+    \item モジュール（ファイル）名：小文字のスネークケース（例：\texttt{post\_detail.py}）
+  \end{itemize}
+  \item 関数・クラスの冒頭には, 処理の目的・引数・戻り値を説明する docstring（三重引用符による説明文）を記述する.
+  \item \texttt{import} は, 標準ライブラリ, サードパーティライブラリ（Django 等）, プロジェクト内モジュールの順にグループ化し, 各グループの間は空行で区切る.
+  \item 演算子の前後, カンマの後には半角スペースを 1 つ入れる.
+  \item コード整形には Black, 静的解析には flake8 を使用し, コミット前に確認する.
+  \item 使用しない \texttt{import}・変数は残さない.
 \end{itemize}
